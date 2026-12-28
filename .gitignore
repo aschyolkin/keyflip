@@ -1,0 +1,12 @@
+/build*/
+/.deps/
+/.deb-cache/
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.log
+*.deb
+*.vsix
+__pycache__/

@@ -1,0 +1,161 @@
+# KeyFlip
+
+[Русский](README.md) · **English**
+
+Fix text you already typed in the wrong keyboard layout on KDE Plasma. KeyFlip maps standard US QWERTY and Russian ЙЦУКЕН keys in both directions. Version 0.1.0 is experimental. Plasma 5 on X11 has the broadest test coverage.
+
+Typed `test Ghbdtn`? Press **Pause** to get `test Привет`. Press it again to get `test Ghbdtn` back. By default KeyFlip also switches the active keyboard layout so you can keep typing.
+
+[Installation](#installation) · [Tested environments](#tested-environments) · [Settings](#settings) · [Troubleshooting](#troubleshooting) · [Build and test](#build-and-test)
+
+## Shortcuts
+
+| Default shortcut | Action | Example |
+| --- | --- | --- |
+| `Pause` | Fix the last word to the left of the caret | `руддщ` → `hello` |
+| `Ctrl+Pause` | Convert the selected text | `Ghbdtn vbh` → `Привет мир` |
+| `Shift+Pause` | Change the case of the selection or the last word | `hello` → `HELLO` |
+
+To fix a word in the middle of a sentence, select it and press `Ctrl+Pause`. Use this shortcut whenever you have a selection. KeyFlip preserves trailing spaces and tabs. Whitespace separates words, so adjacent punctuation can change too.
+
+## How KeyFlip differs from similar tools
+
+- [Punto Switcher](https://yandex.ru/soft/punto/win/) offers automatic layout detection and text substitutions. KeyFlip waits for your shortcut. It has no dictionary, automatic substitutions or typing journal.
+- [XNeur](https://packages.debian.org/bookworm/xneur) supports automatic switching and manual hotkeys for the last word and selected text. KeyFlip focuses on manual KDE shortcuts, case cycling, direct edits in the zsh line editor and the document API in VS Code and Cursor.
+- [xkb-switch](https://github.com/sergei-mironov/xkb-switch) controls the active X keyboard layout from the command line. KeyFlip also converts existing text by physical key position.
+
+The zsh widget and the VS Code/Cursor file editor remember both versions of the last word for repeated presses. Other fields recompute the conversion each time. Mixed alphabets and ambiguous punctuation may fail to round-trip exactly.
+
+## Installation
+
+Enable the standard **English (US)** and **Russian** layouts in KDE System Settings. Keep your usual keyboard layout shortcut. Run `echo "$XDG_SESSION_TYPE"` in a terminal to check the session type.
+
+### 1. Install build dependencies
+
+On Ubuntu 24.04 with Plasma 5, run the following in a KDE session.
+
+```bash
+sudo apt install git build-essential cmake ninja-build pkg-config qtbase5-dev \
+    libkf5config-dev libkf5globalaccel-dev libatspi2.0-dev at-spi2-core \
+    libxkbcommon-dev libx11-dev libxres-dev libxtst-dev libxcb1-dev xkb-data
+```
+
+For Debian 13 with Plasma 6, use the Qt 6 and KF6 development packages.
+
+```bash
+sudo apt install git build-essential cmake ninja-build pkg-config qt6-base-dev qt6-declarative-dev \
+    libkf6config-dev libkf6globalaccel-dev libatspi2.0-dev at-spi2-core \
+    libxkbcommon-dev libx11-dev libxres-dev libxtst-dev libxcb1-dev xkb-data
+```
+
+Terminal integration requires zsh. The editor extensions require Python 3 and the corresponding `code` or `cursor` command on your PATH.
+
+### 2. Install for the current user
+
+```bash
+git clone https://github.com/aschyolkin/keyflip.git
+cd keyflip
+./install.sh
+~/.local/bin/keyflip --settings
+```
+
+Run the installer as your regular user. It builds in a temporary directory, runs CTest and installs the executable, zsh widget and application menu entry under `~/.local`. It selects the Qt and KDE Frameworks version from `KDE_SESSION_VERSION`, defaulting to 6. Pass `--qt 5` or `--qt 6` to override it.
+
+Add flags for the integrations you use. For example, to enable Konsole, VS Code and Cursor together, run the installer with all three flags.
+
+```bash
+./install.sh --zsh --code --cursor
+```
+
+| Flag | Effect |
+| --- | --- |
+| `--zsh` | Adds a line to `~/.zshrc` to load the widget if it is missing. Open a new zsh tab |
+| `--code` | Builds a local VSIX package and installs it into VS Code |
+| `--cursor` | Installs the same VSIX into Cursor |
+
+Without these flags the installer leaves your shell and editor configuration alone. If the editor was already running, use `Developer: Reload Window` in the command palette. Choose a local zsh profile in the integrated terminal. If you use a custom `ZDOTDIR`, source the widget from your own startup file.
+
+### 3. Check the result
+
+Type `test Ghbdtn` in an empty document using the US layout. Press `Pause` twice. Select just `Ghbdtn`, press `Ctrl+Pause`, then `Shift+Pause`. The first word should stay unchanged. At a zsh prompt, try `echo Ghbdtn` without pressing Enter.
+
+## Tested environments
+
+Integration tests ran in isolated X11 sessions under Xvfb on Ubuntu 24.04 with Qt 5.15.13. The table covers the fields and actions exercised in those tests. Other versions, widgets and sites can handle shortcuts differently.
+
+| Application | Verified behavior | Requirements |
+| --- | --- | --- |
+| Plasma 5.27.12, Kickoff | Application launcher search, repeated Pause, selection and case, with and without AT-SPI | Standard KDE application launcher |
+| Qt 5 QLineEdit | All three actions, trailing spaces, emoji before the word, password field skipped | AT-SPI |
+| Kate 23.08.5 | Word, selection and case in a document | X11 |
+| Konsole 23.08.5, zsh 5.9 | Command line, 10 consecutive Pause presses, terminal started before KeyFlip | `--zsh` |
+| Google Chrome 159 | All three actions in HTML input, textarea and contenteditable on a test page. Password input stayed unchanged | X11 |
+| LibreOffice Writer 24.2.7 | Plain document text, reverse conversion, case, Ctrl+Pause without a selection | X11 |
+| VS Code 1.149.1 | All three actions, undo and repeated presses in a file with one caret. 10 Pause presses in integrated local zsh | `--code`, plus `--zsh` for the terminal |
+| Cursor 1.7.54 | Pause in a file and local zsh. All three actions in Find and a chat draft | `--cursor`, plus `--zsh` for the terminal |
+| FreeLens 2.1.0 | Catalog search, local zsh, focus returning from the terminal to search | `--zsh` for the terminal |
+| Tk Entry | All three actions in an application without a dedicated rule | Optional X11 mode |
+
+Tests also verified clipboard text preservation with Klipper in Chrome and Writer, and HTML clipboard preservation in Chrome. **Plasma 6 and Wayland have not had the same integration coverage.** On Wayland, KeyFlip uses AT-SPI for text access and KWin over D-Bus for layout switching. The X11 fallback is disabled there. Some fields, especially webviews and custom editors, may be inaccessible.
+
+## Settings
+
+Right-click the tray icon for settings. Left-click for pause, settings and quit. If the icon is hidden, launch KeyFlip again from the application menu. The application UI is in Russian.
+
+- Assign alternative shortcuts if your keyboard lacks Pause. Save to apply the changes.
+- The default cycle is `hello world` → `HELLO WORLD` → `Hello world` → `Hello World` → `hello world`. Duplicate states are skipped for a single word. Disable “Менять регистр по кругу” to invert each letter individually.
+- Layout switching after a correction and reselecting converted text can be disabled independently.
+- Autostart is opt-in. The configuration is in `~/.config/keyfliprc` and the autostart entry is in `~/.config/autostart/keyflip.desktop`. KDE also keeps shortcut registrations in KGlobalAccel.
+
+## Troubleshooting
+
+1. Check both keyboard layouts, the tray pause state and global shortcut conflicts in KDE. Try an empty Kate document.
+2. **Konsole and FreeLens.** Open a fresh local zsh tab. To enable the widget once in the current tab, run `source "$HOME/.local/share/keyflip/keyflip.zsh"`. For a system installation use `/usr/share/keyflip/keyflip.zsh`. KeyFlip edits the active ZLE command buffer. The mark and cursor define a ZLE selection. The mouse generally selects terminal output. Use one Konsole window per process. Global shortcuts cannot edit remote SSH or pod shells.
+3. **VS Code and Cursor.** Check that `keyflip-local.keyflip` is enabled. Reserve `Alt+Pause`, `Ctrl+Alt+Pause` and `Shift+Alt+Pause` for communication with the extension. These internal bindings remain available in the editor even when the tray app is paused. Use a single caret in a file. Find and chat support depends on focus and field type.
+4. **Other X11 applications.** Try “Пробовать в других приложениях X11 без AT-SPI” on a sample line first. This option is off by default. It checks copied text against the X11 selection and supports one line of up to 256 printable US/Russian characters. Turn it off if the application interprets keystrokes as commands.
+
+## Text handling and privacy
+
+KeyFlip runs locally. The primary method uses AT-SPI to check the field, focus and text. The extension edits documents through the editor API. The zsh widget edits the ZLE buffer and passes text to the filter through standard input. The previous word can remain in memory temporarily for reverse conversion.
+
+The X11 fallback may select and copy text, simulate typing or paste the result. Keep focus in the same field until it finishes. If an operation fails, check the text and selection before typing again. Applications can reject a paste or change formatting and undo history. Without AT-SPI, word conversion depends on Home key behavior and is limited to 256 characters. Reselection is limited to 512 characters on a single line.
+
+KeyFlip tries to restore plain text, HTML and RTF on the clipboard. Unknown formats, images, files or content over 4 MiB may cancel a fallback operation. Copied fragments can remain in Klipper history. **Avoid using these shortcuts on passwords or secrets.** Fields marked as protected through AT-SPI are skipped. Without that information, KeyFlip cannot reliably identify sensitive fields.
+
+## Updating and removal
+
+Quit KeyFlip from the tray, run `git pull --ff-only` in the project directory and repeat the installation with the same flags. Start KeyFlip again.
+
+The installer compares existing files with checksums in `~/.local/share/keyflip/install.sha256`. It backs up manually installed or locally modified files under `~/.local/share/keyflip/backup.*` before updating them. A checksum mismatch stops uninstallation. If an editor extension fails to install, the main application stays installed.
+
+Before removing KeyFlip, disable autostart and quit the application. Include only the integration flags you want to remove. For a full installation, run the following.
+
+```bash
+./install.sh --uninstall --zsh --code --cursor
+```
+
+Use `./install.sh --uninstall` for a basic installation. Settings and the autostart entry are retained. The `--zsh` flag removes only the line added by the installer.
+
+## Build and test
+
+Use C++20, CMake 3.20+ and matching versions of Qt and KDE Frameworks. For Plasma 6, replace `5` with `6` and use a separate build directory. The final command creates a DEB for the build system when the dpkg tools are installed.
+
+```bash
+cmake -S . -B build -G Ninja -DKEYFLIP_QT_MAJOR=5 -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+(cd build && cpack -G DEB)
+```
+
+Run `printf 'Ghbdtn' | ./build/keyflip --filter word` to check conversion without a GUI. Expected output is `Привет`.
+
+The [tests](tests/) use temporary profiles. X11 tests require Xvfb, xauth, xdotool, xprop, setxkbmap, gdbus, dbus-run-session, KGlobalAccel and the applications under test. The Kickoff test expects KWin X11, Plasma 5 and the default panel. Kickoff, Cursor and FreeLens tests require Landlock and a C compiler for isolation. Writer requires python3-uno and Tk requires python3-tk. The clipboard test uses Klipper and GTK 3 for Python. Run the wrapper from the project root.
+
+```bash
+tests/install.sh --qt 5
+PATH="$PWD/build:$PATH" zsh -fic 'source tests/zsh.zsh' </dev/null
+tests/run-x11.sh build
+for suite in kickoff kickoff-no-atspi kate konsole konsole-late chrome writer other clipboard vscode cursor freelens; do
+    tests/run-x11.sh build "$suite" || break
+done
+```

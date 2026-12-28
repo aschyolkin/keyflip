@@ -1,0 +1,100 @@
+{
+  "name": "keyflip",
+  "publisher": "keyflip-local",
+  "displayName": "KeyFlip",
+  "description": "Ручное исправление раскладки US/RU в редакторе и zsh.",
+  "version": "0.2.0",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "main": "./extension.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "keyflip.word",
+        "title": "KeyFlip: Исправить слово"
+      },
+      {
+        "command": "keyflip.selection",
+        "title": "KeyFlip: Исправить выделение"
+      },
+      {
+        "command": "keyflip.case",
+        "title": "KeyFlip: Сменить регистр"
+      }
+    ],
+    "keybindings": [
+      {
+        "key": "alt+pausebreak",
+        "command": "keyflip.word",
+        "when": "editorTextFocus && !editorReadonly && !inChatInput && !isInEmbeddedEditor"
+      },
+      {
+        "key": "alt+pausebreak",
+        "command": "keyflip.word",
+        "when": "terminalFocus",
+        "args": {
+          "terminal": true
+        }
+      },
+      {
+        "key": "ctrl+alt+pausebreak",
+        "command": "keyflip.selection",
+        "when": "editorTextFocus && !editorReadonly && !inChatInput && !isInEmbeddedEditor"
+      },
+      {
+        "key": "ctrl+alt+pausebreak",
+        "command": "keyflip.selection",
+        "when": "terminalFocus",
+        "args": {
+          "terminal": true
+        }
+      },
+      {
+        "key": "shift+alt+pausebreak",
+        "command": "keyflip.case",
+        "when": "editorTextFocus && !editorReadonly && !inChatInput && !isInEmbeddedEditor"
+      },
+      {
+        "key": "shift+alt+pausebreak",
+        "command": "keyflip.case",
+        "when": "terminalFocus",
+        "args": {
+          "terminal": true
+        }
+      },
+      {
+        "key": "alt+pausebreak",
+        "command": "keyflip.word",
+        "args": {
+          "field": true
+        },
+        "when": "!terminalFocus && ((!editorTextFocus && (inputFocus || composerFocused || chatInputHasFocus || webviewFocus)) || inChatInput || isInEmbeddedEditor)"
+      },
+      {
+        "key": "ctrl+alt+pausebreak",
+        "command": "keyflip.selection",
+        "args": {
+          "field": true
+        },
+        "when": "!terminalFocus && ((!editorTextFocus && (inputFocus || composerFocused || chatInputHasFocus || webviewFocus)) || inChatInput || isInEmbeddedEditor)"
+      },
+      {
+        "key": "shift+alt+pausebreak",
+        "command": "keyflip.case",
+        "args": {
+          "field": true
+        },
+        "when": "!terminalFocus && ((!editorTextFocus && (inputFocus || composerFocused || chatInputHasFocus || webviewFocus)) || inChatInput || isInEmbeddedEditor)"
+      }
+    ]
+  }
+}

@@ -1,0 +1,239 @@
+#include "desktop.h"
+
+#include <KGlobalAccel>
+#include <QAction>
+#include <QApplication>
+#include <QDBusArgument>
+#include <QDBusInterface>
+#include <QDBusReply>
+#include <array>
+#include <X11/XKBlib.h>
+#include <X11/Xatom.h>
+#include <X11/Xutil.h>
+
+namespace {
+using Shortcuts = std::array<QKeySequence, 3>;
+const char service[] = "org.kde.keyboard";
+const char path[] = "/Layouts";
+const char interface[] = "org.kde.KeyboardLayouts";
+
+struct Layouts {
+    QList<QByteArray> ids;
+    int group = -1;
+    Language current() const
+    {
+        const auto id = ids.value(group);
+        if (id == "us")
+            return Language::US;
+        if (id == "ru")
+            return Language::RU;
+        return Language::Unknown;
+    }
+};
+
+Layouts layouts(Display *display)
+{
+    if (display) {
+        const Atom rules = XInternAtom(display, "_XKB_RULES_NAMES", True);
+        if (!rules)
+            return {};
+        Atom type;
+        int format;
+        unsigned long length, remaining;
+        unsigned char *data = nullptr;
+        const int result = XGetWindowProperty(display, DefaultRootWindow(display), rules, 0,
+            1024, False, XA_STRING, &type, &format, &length, &remaining, &data);
+        QByteArray names;
+        if (result == Success && format == 8 && data)
+            names = QByteArray(reinterpret_cast<char *>(data), int(length));
+        if (data)
+            XFree(data);
+        XkbStateRec state{};
+        if (XkbGetState(display, XkbUseCoreKbd, &state) == Success)
+            return {names.split('\0').value(2).split(','), state.group};
+        return {};
+    }
+    QDBusInterface keyboard(service, path, interface);
+    QDBusReply<uint> current = keyboard.call("getLayout");
+    const auto reply = keyboard.call("getLayoutsList");
+    if (!current.isValid() || reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
+        return {};
+    const auto array = reply.arguments().first().value<QDBusArgument>();
+    if (array.currentSignature() != "a(sss)")
+        return {};
+    Layouts result;
+    result.group = int(current.value());
+    array.beginArray();
+    while (!array.atEnd()) {
+        QString id, name, label;
+        array.beginStructure();
+        array >> id >> name >> label;
+        array.endStructure();
+        result.ids.append(id.toLatin1());
+    }
+    array.endArray();
+    return result;
+}
+}
+
+struct Desktop::Impl {
+    Display *display = QGuiApplication::platformName() == "xcb" &&
+        qEnvironmentVariable("XDG_SESSION_TYPE") != "wayland" ? XOpenDisplay(nullptr) : nullptr;
+    std::array<QAction *, 3> actions{};
+    Shortcuts bound{};
+    ~Impl() { if (display) XCloseDisplay(display); }
+};
+
+Desktop::Desktop() : d(std::make_unique<Impl>())
+{
+    const char *names[] = {"word", "selection", "case"};
+    const char *texts[] = {"Исправить слово", "Исправить выделение", "Сменить регистр"};
+    for (int i = 0; i < 3; ++i) {
+        auto *action = d->actions[i] = new QAction(QString::fromUtf8(texts[i]), this);
+        action->setObjectName(names[i]);
+        connect(action, &QAction::triggered, this, [this, i] {
+            if (trigger)
+                trigger(static_cast<Command>(i));
+        });
+    }
+}
+Desktop::~Desktop() = default;
+
+void Desktop::release()
+{
+    for (auto *action : d->actions)
+        if (KGlobalAccel::self()->hasShortcut(action))
+            KGlobalAccel::self()->removeAllShortcuts(action);
+    d->bound = {};
+}
+
+QString Desktop::bind(const Options &options)
+{
+    const Shortcuts next{options.word, options.selection, options.letterCase};
+    auto *manager = KGlobalAccel::self();
+    if (d->bound == next)
+        return {};
+    auto install = [&](const Shortcuts &keys) -> QString {
+        for (size_t i = 0; i < keys.size(); ++i) {
+            if (keys[i].isEmpty())
+                continue;
+            auto *action = d->actions[i];
+            if (!manager->setShortcut(action, {keys[i]}, KGlobalAccel::NoAutoloading)
+                || !manager->shortcut(action).contains(keys[i]))
+                return "Не удалось назначить " + keys[i].toString() + ". Проверьте сочетания клавиш KDE.";
+        }
+        d->bound = keys;
+        return {};
+    };
+    const auto old = d->bound;
+    release();
+    QString error = install(next);
+    if (!error.isEmpty()) {
+        release();
+        if (!install(old).isEmpty()) {
+            release();
+            error += " Не удалось вернуть предыдущие клавиши.";
+        }
+    }
+    return error;
+}
+
+// A Konsole started before AT-SPI activation may have no accessible tree.
+// Only accept its focused top-level window. D-Bus verifies the PID and active tab.
+int Desktop::focusedKonsole() const
+{
+    Display *display = d->display;
+    if (!display)
+        return -1;
+    Window window{};
+    int revert;
+    XGetInputFocus(display, &window, &revert);
+    if (window <= PointerRoot)
+        return -1;
+    XClassHint hint{};
+    if (!XGetClassHint(display, window, &hint))
+        return -1;
+    const QByteArray id = QByteArray(hint.res_class).toLower();
+    XFree(hint.res_class);
+    XFree(hint.res_name);
+    Window parent{};
+    if ((id != "konsole" && id != "org.kde.konsole")
+        || XGetTransientForHint(display, window, &parent))
+        return -1;
+    const Atom property = XInternAtom(display, "_NET_WM_PID", True);
+    if (!property)
+        return -1;
+    Atom type;
+    int format;
+    unsigned long count, remaining;
+    unsigned char *data = nullptr;
+    const int result = XGetWindowProperty(display, window, property, 0, 1, False, XA_CARDINAL,
+                                          &type, &format, &count, &remaining, &data);
+    int pid = -1;
+    if (result == Success && type == XA_CARDINAL && format == 32 && count == 1 && data)
+        pid = static_cast<int>(*reinterpret_cast<unsigned long *>(data));
+    XFree(data);
+    return pid;
+}
+
+Language Desktop::current() const
+{
+    return layouts(d->display).current();
+}
+
+QList<int> Desktop::typingGroups() const
+{
+    const auto state = layouts(d->display);
+    QList<int> groups;
+    for (const auto &id : {"us", "ru"}) {
+        const int group = state.ids.indexOf(id);
+        if (group == state.group && group >= 0)
+            groups.prepend(group);
+        else if (group >= 0)
+            groups.append(group);
+    }
+    return groups;
+}
+
+static bool switchGroup(Display *display, Language target)
+{
+    if (target == Language::Unknown)
+        return false;
+    const auto state = layouts(display);
+    if (state.current() == target)
+        return true;
+    const int group = state.ids.indexOf(target == Language::RU ? "ru" : "us");
+    if (group < 0)
+        return false;
+    if (display) {
+        XkbLockGroup(display, XkbUseCoreKbd, group);
+        XSync(display, False);
+    } else {
+        QDBusInterface keyboard(service, path, interface);
+        keyboard.call("setLayout", uint(group));
+    }
+    return layouts(display).current() == target;
+}
+
+bool Desktop::switchTo(Language target)
+{
+    return switchGroup(d->display, target);
+}
+
+Language filterLayout()
+{
+    Display *display = qEnvironmentVariable("XDG_SESSION_TYPE") == "wayland" ? nullptr : XOpenDisplay(nullptr);
+    const auto language = layouts(display).current();
+    if (display)
+        XCloseDisplay(display);
+    return language;
+}
+
+bool switchFilterLayout(Language target)
+{
+    Display *display = qEnvironmentVariable("XDG_SESSION_TYPE") == "wayland" ? nullptr : XOpenDisplay(nullptr);
+    const bool success = switchGroup(display, target);
+    if (display)
+        XCloseDisplay(display);
+    return success;
+}

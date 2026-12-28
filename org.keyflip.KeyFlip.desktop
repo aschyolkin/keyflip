@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=KeyFlip
+GenericName=Keyboard layout correction
+GenericName[ru]=Исправление раскладки
+Exec=keyflip --settings
+Icon=input-keyboard
+Categories=Qt;KDE;Utility;
+Terminal=false
+StartupNotify=false
