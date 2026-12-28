@@ -45,9 +45,7 @@ QString runCommand(Command command, const Options &options, const Transform &tra
             return status == Access::Status::Terminal ? access.stillFocused()
                                                       : desktop.focusedKonsole() == terminal;
         };
-        if (sendToZsh(terminal, focused, command, options, desktop.current()))
-            return {};
-        return "В активной вкладке нет обработчика KeyFlip. После подключения keyflip.zsh откройте новую вкладку zsh.";
+        return sendToKonsole(terminal, focused, command, options, transform, access, desktop);
     }
     switch (status) {
     case Access::Status::Protected:

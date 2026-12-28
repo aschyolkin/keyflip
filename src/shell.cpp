@@ -1,9 +1,12 @@
 #include "shell.h"
 #include "desktop.h"
+#include "access.h"
 
 #include <QDBusInterface>
 #include <QDBusConnectionInterface>
 #include <QDBusReply>
+#include <QElapsedTimer>
+#include <QThread>
 #include <QFile>
 #include <QDir>
 #include <QJsonDocument>
@@ -12,25 +15,33 @@
 #include <QXmlStreamReader>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/ioctl.h>
+#include <termios.h>
 #include <unistd.h>
 
 namespace {
 // Konsole may share a process between windows. Never guess which window is active.
-int currentShell(int pid)
+struct Session {
+    QString service, path;
+    int shell = -1, foreground = -1;
+    bool operator==(const Session &) const = default;
+};
+
+Session currentSession(int pid)
 {
     QString service = "org.kde.konsole-" + QString::number(pid);
     auto *bus = QDBusConnection::sessionBus().interface();
     if (!bus)
-        return -1;
+        return {};
     if (bus->servicePid(service).value() != uint(pid)) {
         service = "org.kde.konsole";
         if (bus->servicePid(service).value() != uint(pid))
-            return -1;
+            return {};
     }
     QDBusInterface windows(service, "/Windows", "org.freedesktop.DBus.Introspectable");
     QDBusReply<QString> xml = windows.call("Introspect");
     if (!xml.isValid())
-        return -1;
+        return {};
     QXmlStreamReader reader(xml.value());
     QString id;
     while (!reader.atEnd()) {
@@ -40,23 +51,55 @@ int currentShell(int pid)
             if (name.toInt() <= 0)
                 continue;
             if (!id.isEmpty())
-                return -1;
+                return {};
             id = name;
         }
     }
     if (id.isEmpty())
-        return -1;
+        return {};
     QDBusInterface window(service, "/Windows/" + id, "org.kde.konsole.Window");
     QDBusReply<int> tab = window.call("currentSession");
     if (!tab.isValid() || tab.value() <= 0)
-        return -1;
-    QDBusInterface session(service, "/Sessions/" + QString::number(tab.value()), "org.kde.konsole.Session");
+        return {};
+    const auto path = "/Sessions/" + QString::number(tab.value());
+    QDBusInterface session(service, path, "org.kde.konsole.Session");
     QDBusReply<int> process = session.call("processId");
     QDBusReply<int> foreground = session.call("foregroundProcessId");
-    if (!process.isValid() || !foreground.isValid()
-        || (foreground.value() > 0 && foreground.value() != process.value()))
-        return -1;
-    return process.value();
+    if (!process.isValid() || process.value() <= 0 || !foreground.isValid())
+        return {};
+    return {service, path, process.value(), foreground.value()};
+}
+
+// Only local clients with a raw foreground tty can accept bracketed paste.
+int clientColumns(int pid)
+{
+    const auto path = QFile::encodeName("/proc/" + QString::number(pid) + "/fd/0");
+    const int fd = open(path.constData(), O_RDONLY | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0)
+        return 0;
+    termios mode{};
+    winsize size{};
+    const bool ok = tcgetattr(fd, &mode) == 0 && !(mode.c_lflag & (ICANON | ECHO))
+        && ioctl(fd, TIOCGWINSZ, &size) == 0;
+    close(fd);
+    return ok ? size.ws_col : 0;
+}
+
+QString clientMarker(int pid)
+{
+    const auto proc = "/proc/" + QString::number(pid);
+    const auto exe = QFile::symLinkTarget(proc + "/exe");
+    QFile comm(proc + "/comm");
+    if (!comm.open(QIODevice::ReadOnly))
+        return {};
+    const auto name = comm.readLine().trimmed();
+    if (name == "codex" && exe.endsWith("/codex"))
+        return QStringLiteral("› ");
+    if (name == "opencode" && exe.endsWith("/opencode"))
+        return QStringLiteral("┃  ");
+    if (name == "claude" && (exe.endsWith("/claude") || exe.contains("/claude/versions/")))
+        return QStringLiteral("❯\u00a0");
+    return {};
 }
 
 bool writeZle(int pid, const std::function<bool()> &focused, Command command,
@@ -116,14 +159,74 @@ std::optional<bool> sendToLensZsh(int parent, const std::function<bool()> &focus
     return writeZle(target, focused, command, options, current, parent);
 }
 
-bool sendToZsh(int terminal, const std::function<bool()> &focused, Command command,
-               const Options &options, Language current)
+QString sendToKonsole(int terminal, const std::function<bool()> &focused, Command command,
+                      const Options &options, const Transform &transform, Access &access, Desktop &desktop)
 {
     if (terminal <= 0 || !focused())
-        return false;
-    const auto pid = currentShell(terminal);
-    return writeZle(pid, [&] { return focused() && currentShell(terminal) == pid; },
-                    command, options, current);
+        return {};
+    const auto session = currentSession(terminal);
+    const auto active = [&] { return focused() && currentSession(terminal) == session; };
+    const int pid = session.foreground;
+    const auto marker = pid > 0 ? clientMarker(pid) : QString();
+    if (marker.isEmpty()) {
+        if (pid > 0 && pid != session.shell)
+            return "KeyFlip не поддерживает активную программу в Konsole.";
+        if (writeZle(session.shell, active, command, options, desktop.current()))
+            return {};
+        return "В активной вкладке нет обработчика KeyFlip. После подключения keyflip.zsh откройте новую вкладку zsh.";
+    }
+    if (command == Command::Selection)
+        return "В строке запроса используйте исправление слова без выделения.";
+    if (access.terminalPid() != terminal)
+        access.focus(true, terminal);
+    const auto unavailable = QStringLiteral("Не удалось проверить строку запроса в Konsole. Проверьте фокус и положение курсора.");
+    if (access.terminalPid() != terminal)
+        return unavailable;
+    const int columns = clientColumns(pid);
+    const auto prefix = access.terminalPrefix(columns);
+    const auto &line = prefix.second;
+    int start = 0;
+    while (start < line.size() && line.at(start) == ' ')
+        ++start;
+    if (!line.mid(start).startsWith(marker))
+        return unavailable;
+    const auto word = Transform::lastWord(line.mid(start + marker.size()));
+    if (word.isEmpty())
+        return {};
+    // One DEL per cell. Reject control codes, combining marks and wide glyphs.
+    if (word.size() > 256)
+        return unavailable;
+    for (QChar c : word)
+        if (!(c >= ' ' && c <= '~') && !(c >= u'А' && c <= u'я') && c != u'Ё' && c != u'ё')
+            return unavailable;
+    const auto change = command == Command::LetterCase
+        ? Change{Transform::letterCase(word, options.cycle)} : transform.layout(word, desktop.current());
+    if (change.text == word)
+        return {};
+
+    QDBusInterface tab(session.service, session.path, "org.kde.konsole.Session");
+    if (!tab.isValid() || !active() || clientColumns(pid) != columns
+        || access.terminalPrefix(columns) != prefix)
+        return unavailable;
+    // A single message to the pinned tab, without Enter or the system clipboard.
+    const auto keys = QString(word.size(), QChar(0x7f)) + "\x1b[200~" + change.text + "\x1b[201~";
+    QDBusReply<void> sent = tab.call("sendText", keys);
+    // A read-only tab can acknowledge sendText without changing the draft.
+    // Wait for the client's redraw before switching layouts or handling repeats.
+    const auto expected = line.left(line.size() - word.size()) + change.text;
+    QElapsedTimer timer;
+    timer.start();
+    while (sent.isValid() && timer.elapsed() < 450) {
+        QThread::msleep(15);
+        const auto result = access.terminalPrefix(columns);
+        if (result.first != prefix.first || result.second != expected)
+            continue;
+        if (options.switchLayout && change.target != Language::Unknown && active() && access.stillFocused()
+            && !desktop.switchTo(change.target))
+            return "Не удалось сменить раскладку. Проверьте US и RU в KDE.";
+        return {};
+    }
+    return "Не удалось подтвердить замену. Проверьте текст в Konsole.";
 }
 
 int terminalCommand(const QStringList &arguments)

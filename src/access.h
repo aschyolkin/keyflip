@@ -2,6 +2,7 @@
 
 #include <QString>
 #include <memory>
+#include <utility>
 
 class Access {
 public:
@@ -11,8 +12,9 @@ public:
     ~Access();
 
     // Pin one target for the entire operation, including any asynchronous paste.
-    Status focus(bool search = true);
+    Status focus(bool search = true, int konsolePid = 0);
     int terminalPid() const;
+    std::pair<int, QString> terminalPrefix(int columns);
     bool stillFocused();
     bool canReplace() const;
 

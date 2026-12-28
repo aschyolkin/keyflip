@@ -11,7 +11,7 @@ start_keyflip() {
     "$build/keyflip" &
     app=$!
 }
-if [[ $2 != konsole-late ]]; then start_keyflip; fi
+if [[ $2 != konsole-late && $2 != konsole-clients ]]; then start_keyflip; fi
 trap 'kill "${app:-}" "${pid:-}" 2>/dev/null || true' EXIT
 case $2 in
     kate)
@@ -35,6 +35,51 @@ case $2 in
         check_line ctrl+Pause 'еуые Ghbdtn'
         xdotool key ctrl+Home shift+End
         check_line shift+Pause 'еуые ghbdtn'
+        ;;
+    konsole-clients)
+        # Local stand-ins expose the same process names and raw tty, without
+        # any real account, network access or dependence on client versions.
+        for name in codex opencode claude other; do
+            case $name in
+                codex|other) marker='› ' ;;
+                opencode) marker='     ┃  ' ;;
+                claude) marker=$'❯\u00a0' ;;
+            esac
+            cp /usr/bin/python3 "$HOME/$name"
+            : > "$HOME/received"
+            : > "$HOME/ready"
+            konsole --separate -e "$HOME/$name" "$PWD/tests/konsole-client.py" "$marker" &
+            pid=$!
+            sleep 1
+            xdotool windowfocus "$(xdotool search --pid "$pid" --onlyvisible --name . | head -1)"
+            sleep 0.3
+            if [[ $name == codex ]]; then
+                # The first press must work even without an earlier focus event.
+                start_keyflip
+                sleep 1
+            fi
+            [[ $(cat "$HOME/ready") == 0 ]]
+            xdotool key ctrl+Pause
+            sleep 0.3
+            [[ ! -s $HOME/received ]]
+            if [[ $name == other ]]; then
+                xdotool key Pause
+                sleep 0.5
+                [[ ! -s $HOME/received ]]
+            else
+                for n in 1 2 3; do
+                    key=Pause
+                    if (( n == 3 )); then key=shift+Pause; fi
+                    xdotool key "$key"
+                    sleep 0.7
+                    [[ $(cat "$HOME/ready") == "$n" ]]
+                    [[ $("$build/test-field" --group) == $((n == 1)) ]]
+                done
+            fi
+            echo "OK Konsole $name"
+            kill "$pid"
+            wait "$pid" || true
+        done
         ;;
     konsole|konsole-late)
         if [[ $2 == konsole-late ]]; then

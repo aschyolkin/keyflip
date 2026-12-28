@@ -48,7 +48,7 @@ sudo apt install git build-essential cmake ninja-build pkg-config qt6-base-dev q
     libxkbcommon-dev libx11-dev libxres-dev libxtst-dev libxcb1-dev xkb-data
 ```
 
-Для интеграции с терминалом нужен zsh. Для расширений нужны Python 3 и команды `code` или `cursor` соответствующих редакторов.
+Для правки командной строки оболочки нужен zsh. Для расширений нужны Python 3 и команды `code` или `cursor` соответствующих редакторов.
 
 ### 2. Установите для текущего пользователя
 
@@ -89,6 +89,7 @@ cd keyflip
 | Qt 5, QLineEdit | Все три действия, пробелы, эмодзи перед словом, пропуск парольного поля | AT-SPI |
 | Kate 23.08.5 | Слово, выделение и регистр в документе | X11 |
 | Konsole 23.08.5, zsh 5.9 | Строка команды, 10 нажатий Pause подряд, запуск терминала до KeyFlip | `--zsh` |
+| Konsole 23.08.5, Codex 0.180.0, OpenCode 2.6.6, Claude Code 2.1.334 | Слово в строке запроса, повторное нажатие, смена раскладки и регистра | AT-SPI, D-Bus |
 | Google Chrome 159 | Все три действия в HTML input, textarea и contenteditable на тестовой странице. Парольное поле осталось без изменений | X11 |
 | LibreOffice Writer 24.2.7 | Обычный текст документа, обратная замена, регистр, Ctrl+Pause без выделения | X11 |
 | VS Code 1.149.1 | Файл с одним курсором, все три действия, Ctrl+Z и повторные нажатия. Встроенный локальный zsh, 10 нажатий Pause | `--code`, для терминала также `--zsh` |
@@ -111,6 +112,8 @@ cd keyflip
 
 1. Проверьте обе раскладки, паузу в трее и конфликты сочетаний в KDE. Попробуйте пустой документ в Kate.
 2. **Konsole и FreeLens.** Откройте новую локальную вкладку zsh. Для текущей вкладки разово выполните `source "$HOME/.local/share/keyflip/keyflip.zsh"`. После системной установки используйте `/usr/share/keyflip/keyflip.zsh`. Работает активная командная строка ZLE. Её выделение задают метка и курсор. Мышь обычно выделяет вывод терминала. Для Konsole используйте одно окно на процесс. Сквозная обработка глобальных клавиш в SSH и терминалах подов не поддерживается.
+   - **Codex, OpenCode и Claude Code в Konsole.** Поставьте курсор после слова на строке с приглашением клиента. Нажмите `Pause` для исправления раскладки или `Shift+Pause` для смены регистра. Виджет zsh не нужен. Отключите копирование ввода в другие вкладки Konsole, иначе правка может попасть и в них.
+   - KeyFlip проверяет активный процесс и видимую строку через AT-SPI, передаёт удаления и вставку через D-Bus Konsole, затем проверяет результат. Не печатайте до завершения правки. Поддерживаются слова до 256 печатных символов ASCII и русского алфавита. Строки без видимого приглашения, включая продолжение после переноса, и выделение мышью не поддерживаются.
 3. **VS Code и Cursor.** Проверьте расширение `keyflip-local.keyflip` и оставьте свободными внутренние сочетания `Alt+Pause`, `Ctrl+Alt+Pause` и `Shift+Alt+Pause`. Они остаются привязанными в редакторе даже при паузе в трее. Оставьте один курсор в файле. Для поиска и чата поддержка зависит от фокуса и типа поля.
 4. **Другое приложение X11.** Включите «Пробовать в других приложениях X11 без AT-SPI» и сначала проверьте на тестовой строке. Режим выключен по умолчанию. Он сверяет скопированный текст с выделением X11 и поддерживает до 256 печатных символов US/RU в одной строке. Если поле обрабатывает клавиши как команды, отключите режим.
 
@@ -155,7 +158,7 @@ ctest --test-dir build --output-on-failure
 tests/install.sh --qt 5
 PATH="$PWD/build:$PATH" zsh -fic 'source tests/zsh.zsh' </dev/null
 tests/run-x11.sh build
-for suite in kickoff kickoff-no-atspi kate konsole konsole-late chrome writer other clipboard vscode cursor freelens; do
+for suite in kickoff kickoff-no-atspi kate konsole konsole-late konsole-clients chrome writer other clipboard vscode cursor freelens; do
     tests/run-x11.sh build "$suite" || break
 done
 ```

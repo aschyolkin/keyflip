@@ -48,7 +48,7 @@ sudo apt install git build-essential cmake ninja-build pkg-config qt6-base-dev q
     libxkbcommon-dev libx11-dev libxres-dev libxtst-dev libxcb1-dev xkb-data
 ```
 
-Terminal integration requires zsh. The editor extensions require Python 3 and the corresponding `code` or `cursor` command on your PATH.
+Shell command-line editing requires zsh. The editor extensions require Python 3 and the corresponding `code` or `cursor` command on your PATH.
 
 ### 2. Install for the current user
 
@@ -89,6 +89,7 @@ Integration tests ran in isolated X11 sessions under Xvfb on Ubuntu 24.04 with Q
 | Qt 5 QLineEdit | All three actions, trailing spaces, emoji before the word, password field skipped | AT-SPI |
 | Kate 23.08.5 | Word, selection and case in a document | X11 |
 | Konsole 23.08.5, zsh 5.9 | Command line, 10 consecutive Pause presses, terminal started before KeyFlip | `--zsh` |
+| Konsole 23.08.5, Codex 0.180.0, OpenCode 2.6.6, Claude Code 2.1.334 | Prompt word, repeated press, layout and case changes | AT-SPI, D-Bus |
 | Google Chrome 159 | All three actions in HTML input, textarea and contenteditable on a test page. Password input stayed unchanged | X11 |
 | LibreOffice Writer 24.2.7 | Plain document text, reverse conversion, case, Ctrl+Pause without a selection | X11 |
 | VS Code 1.149.1 | All three actions, undo and repeated presses in a file with one caret. 10 Pause presses in integrated local zsh | `--code`, plus `--zsh` for the terminal |
@@ -111,6 +112,8 @@ Right-click the tray icon for settings. Left-click for pause, settings and quit.
 
 1. Check both keyboard layouts, the tray pause state and global shortcut conflicts in KDE. Try an empty Kate document.
 2. **Konsole and FreeLens.** Open a fresh local zsh tab. To enable the widget once in the current tab, run `source "$HOME/.local/share/keyflip/keyflip.zsh"`. For a system installation use `/usr/share/keyflip/keyflip.zsh`. KeyFlip edits the active ZLE command buffer. The mark and cursor define a ZLE selection. The mouse generally selects terminal output. Use one Konsole window per process. Global shortcuts cannot edit remote SSH or pod shells.
+   - **Codex, OpenCode and Claude Code in Konsole.** Place the caret after a word on the row containing the client prompt. Use `Pause` to fix the layout or `Shift+Pause` to change case. No zsh widget is required. Disable Konsole's Copy Input to other tabs to avoid sending edits to them too.
+   - KeyFlip checks the foreground process and visible line, sends backspaces and a bracketed paste via Konsole D-Bus, then checks the result via AT-SPI. Wait for the edit to finish before typing. Words can contain up to 256 printable ASCII or Russian characters. Rows without a visible prompt, including wrapped continuations, and mouse selections are unsupported.
 3. **VS Code and Cursor.** Check that `keyflip-local.keyflip` is enabled. Reserve `Alt+Pause`, `Ctrl+Alt+Pause` and `Shift+Alt+Pause` for communication with the extension. These internal bindings remain available in the editor even when the tray app is paused. Use a single caret in a file. Find and chat support depends on focus and field type.
 4. **Other X11 applications.** Try “Пробовать в других приложениях X11 без AT-SPI” on a sample line first. This option is off by default. It checks copied text against the X11 selection and supports one line of up to 256 printable US/Russian characters. Turn it off if the application interprets keystrokes as commands.
 
@@ -155,7 +158,7 @@ The [tests](tests/) use temporary profiles. X11 tests require Xvfb, xauth, xdoto
 tests/install.sh --qt 5
 PATH="$PWD/build:$PATH" zsh -fic 'source tests/zsh.zsh' </dev/null
 tests/run-x11.sh build
-for suite in kickoff kickoff-no-atspi kate konsole konsole-late chrome writer other clipboard vscode cursor freelens; do
+for suite in kickoff kickoff-no-atspi kate konsole konsole-late konsole-clients chrome writer other clipboard vscode cursor freelens; do
     tests/run-x11.sh build "$suite" || break
 done
 ```

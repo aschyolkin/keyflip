@@ -59,17 +59,25 @@ Node windowOf(AtspiAccessible *node)
 struct Search {
     const gint64 deadline = g_get_monotonic_time() + 300 * G_TIME_SPAN_MILLISECOND;
     int remaining = 2048;
+    int konsolePid = 0;
 
     Node find(AtspiAccessible *node, int depth = 0)
     {
         if (!node || depth > 64)
             return {};
+        if (depth == 1 && konsolePid > 0
+            && atspi_accessible_get_process_id(node, nullptr) != static_cast<guint>(konsolePid))
+            return {};
         if (depth == 2 && !active(node))
             return {};
         if (depth >= 2) {
             Object<AtspiStateSet> states(atspi_accessible_get_state_set(node));
-            if (has(states.get(), ATSPI_STATE_FOCUSED))
-                return retain(node);
+            if (has(states.get(), ATSPI_STATE_FOCUSED)) {
+                // Qt also marks the terminal's enclosing splitters as focused.
+                const auto role = atspi_accessible_get_role(node, nullptr);
+                if (!konsolePid || role == ATSPI_ROLE_TERMINAL || role == ATSPI_ROLE_PASSWORD_TEXT)
+                    return retain(node);
+            }
         }
         const int children = atspi_accessible_get_child_count(node, nullptr);
         for (int i = 0; i < children && remaining > 0 && g_get_monotonic_time() < deadline; ++i) {
@@ -227,7 +235,7 @@ Access::~Access()
         atspi_exit();
 }
 
-Access::Status Access::focus(bool search)
+Access::Status Access::focus(bool search, int konsolePid)
 {
     d->original.clear();
     d->isSelection = false;
@@ -252,11 +260,13 @@ Access::Status Access::focus(bool search)
         d->status = status;
         return true;
     };
-    if (!pin(retain(d->hint.get()))) {
+    if (konsolePid > 0 || !pin(retain(d->hint.get()))) {
         if (!search)
             return Status::Unavailable;
         Node desktop(atspi_get_desktop(0));
-        if (!pin(Search{}.find(desktop.get())))
+        Search scan;
+        scan.konsolePid = konsolePid;
+        if (!pin(scan.find(desktop.get())))
             return Status::Unavailable;
         d->hint = retain(d->target.get());
     }
@@ -418,6 +428,35 @@ int Access::terminalPid() const
     if (d->status != Status::Terminal || !d->target)
         return -1;
     return static_cast<int>(atspi_accessible_get_process_id(d->target.get(), nullptr));
+}
+
+// Konsole uses screen-cell offsets and may include the end cell in get_text.
+// Read only the cursor row. Never guess a character offset for a partial row.
+std::pair<int, QString> Access::terminalPrefix(int columns)
+{
+    if (d->status != Status::Terminal || columns <= 0 || !stillFocused())
+        return {};
+    Object<AtspiText> text(atspi_accessible_get_text_iface(d->target.get()));
+    if (!text || query(text.get(), atspi_text_get_n_selections) != 0)
+        return {};
+    const int caret = query(text.get(), atspi_text_get_caret_offset);
+    const int column = caret % columns;
+    if (column < 3 || column > 4096)
+        return {};
+    const int start = caret - column;
+    auto read = [&](int end) {
+        std::unique_ptr<gchar, decltype(&g_free)> utf8(
+            atspi_text_get_text(text.get(), start, end, nullptr), g_free);
+        return QString::fromUtf8(utf8.get());
+    };
+    const auto first = read(start + 1);
+    if (first.size() != 1 && first.size() != 2)
+        return {};
+    const auto line = read(caret - (first.size() == 2 ? 1 : 0));
+    if (line.size() != column || !line.startsWith(first) || line.contains('\n')
+        || query(text.get(), atspi_text_get_caret_offset) != caret)
+        return {};
+    return {caret, line};
 }
 
 void Access::forgetText()
