@@ -55,8 +55,7 @@ case "$ID" in
         ;;
     fedora)
         cpack -G RPM -D CPACK_RPM_FILE_NAME=RPM-DEFAULT -D CPACK_RPM_PACKAGE_RELEASE_DIST=ON \
-            -D CPACK_RPM_PACKAGE_RECOMMENDS=hunspell-ru \
-            -D 'CPACK_RPM_PACKAGE_REQUIRES=at-spi2-core, xkeyboard-config'
+            -D CPACK_RPM_PACKAGE_RECOMMENDS=hunspell-ru
         cp ./*.rpm /out/
         ;;
     arch)

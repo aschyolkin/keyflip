@@ -9,6 +9,7 @@
 #include <QCheckBox>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusMetaType>
 #include <QDBusPendingCall>
 #include <QDBusServiceWatcher>
 #include <QDialog>
@@ -19,6 +20,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QImageReader>
 #include <QKeySequenceEdit>
 #include <QLabel>
 #include <QMenu>
@@ -30,8 +32,34 @@
 #include <QTabWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QtEndian>
 
 #include <utility>
+
+// StatusNotifierItem.IconPixmap has D-Bus signature a(iiay).
+struct TrayImage {
+    int width = 0;
+    int height = 0;
+    QByteArray argb;
+};
+Q_DECLARE_METATYPE(TrayImage)
+using TrayImages = QList<TrayImage>;
+
+static QDBusArgument &operator<<(QDBusArgument &arg, const TrayImage &image)
+{
+    arg.beginStructure();
+    arg << image.width << image.height << image.argb;
+    arg.endStructure();
+    return arg;
+}
+
+static const QDBusArgument &operator>>(const QDBusArgument &arg, TrayImage &image)
+{
+    arg.beginStructure();
+    arg >> image.width >> image.height >> image.argb;
+    arg.endStructure();
+    return arg;
+}
 
 namespace {
 
@@ -165,11 +193,15 @@ class Tray final : public QObject {
     Q_PROPERTY(QString Status READ status CONSTANT)
     Q_PROPERTY(QString Title READ title)
     Q_PROPERTY(QString IconName READ iconName)
+    Q_PROPERTY(TrayImages IconPixmap READ iconPixmap)
     Q_PROPERTY(bool ItemIsMenu READ itemIsMenu CONSTANT)
 
 public:
     explicit Tray(Ui *ui) : QObject(ui), owner(ui)
     {
+        qRegisterMetaType<TrayImages>("TrayImages");
+        qDBusRegisterMetaType<TrayImage>();
+        qDBusRegisterMetaType<TrayImages>();
         menu.installEventFilter(this);
         // Plasma 5 can replace plasmarc without sending a KConfig notification.
         connect(&styleWatcher, &QFileSystemWatcher::fileChanged, this, &Tray::updateTheme);
@@ -181,7 +213,7 @@ public:
             enabled = !paused;
             if (owner->toggle)
                 owner->toggle(enabled);
-            Q_EMIT NewIcon();
+            updateIcon();
             Q_EMIT NewTitle();
         });
         exclusion = menu.addAction(QString());
@@ -215,12 +247,9 @@ public:
     QString id() const { return "keyflip"; }
     QString status() const { return "Active"; }
     QString title() const { return enabled ? "KeyFlip" : "KeyFlip (приостановлено)"; }
-    QString iconName() const
-    {
-        if (enabled)
-            return dark ? QStringLiteral("keyflip-dark") : QStringLiteral("keyflip");
-        return dark ? QStringLiteral("keyflip-paused-dark") : QStringLiteral("keyflip-paused");
-    }
+    // Plasma may prefer a stale theme lookup over a valid IconPixmap.
+    QString iconName() const { return images.isEmpty() ? iconKey : QString(); }
+    TrayImages iconPixmap() const { return images; }
     bool itemIsMenu() const { return false; }
 
 public Q_SLOTS:
@@ -247,6 +276,29 @@ Q_SIGNALS:
     void NewIcon();
 
 private:
+    void updateIcon()
+    {
+        iconKey = enabled ? QStringLiteral("keyflip") : QStringLiteral("keyflip-paused");
+        if (dark)
+            iconKey += QStringLiteral("-dark");
+        images.clear();
+        const QString path = QStringLiteral(":/tray/%1.svg").arg(iconKey);
+        for (const int size : {16, 22, 24, 32, 48, 64}) {
+            QImageReader reader(path);
+            reader.setScaledSize(QSize(size, size));
+            const auto image = reader.read().convertToFormat(QImage::Format_ARGB32);
+            if (image.size() != QSize(size, size)) {
+                qWarning("KeyFlip: could not render %s: %s", qPrintable(path), qPrintable(reader.errorString()));
+                break;
+            }
+            // The tray protocol uses network byte order, including on little-endian hosts.
+            QByteArray pixels(size * size * 4, Qt::Uninitialized);
+            qToBigEndian<quint32>(image.constBits(), size * size, pixels.data());
+            images.append(TrayImage{size, size, pixels});
+        }
+        Q_EMIT NewIcon();
+    }
+
     void updateTheme()
     {
         // Reattach after atomic replacement. Watch the directory only while the file is absent.
@@ -260,9 +312,9 @@ private:
             }
         }
         const bool next = darkPanel();
-        if (next != dark) {
+        if (next != dark || iconKey.isEmpty()) {
             dark = next;
-            Q_EMIT NewIcon();
+            updateIcon();
         }
     }
 
@@ -275,6 +327,8 @@ private:
 
     Ui *owner;
     QFileSystemWatcher styleWatcher;
+    QString iconKey;
+    TrayImages images;
     bool dark = false;
     QMenu menu;
     QAction *exclusion;

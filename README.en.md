@@ -1,8 +1,8 @@
 # KeyFlip
 
-[Русский](README.md) · **English**
+[Русский](README.md) · **English** · [Changelog](CHANGELOG.en.md) · [AGPL-3.0-only](LICENSE)
 
-Fix text you already typed in the wrong keyboard layout on KDE Plasma. KeyFlip maps standard US QWERTY and Russian ЙЦУКЕН keys in both directions. Version 0.4.1 is experimental. Plasma 5 on X11 has the broadest test coverage.
+Fix text you already typed in the wrong keyboard layout on KDE Plasma. KeyFlip maps standard US QWERTY and Russian ЙЦУКЕН keys in both directions. KeyFlip is experimental. Plasma 5 on X11 has the broadest test coverage.
 
 Typed `test Ghbdtn`? Press **Pause** to get `test Привет`. Press it again to get `test Ghbdtn` back. By default KeyFlip also switches the active keyboard layout so you can keep typing.
 
@@ -38,6 +38,9 @@ Start KeyFlip from the KDE application menu. Right-click its tray icon and check
 
 To fix a word in the middle of a sentence, select it and press `Ctrl+Pause`. Use this shortcut whenever you have a selection. KeyFlip preserves trailing spaces and tabs. Whitespace separates words, so adjacent punctuation can change too.
 
+- **Undo a selection correction.** Press `Ctrl+Pause` again, even if the selection disappeared. KeyFlip checks the result and caret position. It keeps one pair of fragments in memory, up to 4096 characters each in regular fields. Undo is available for up to a minute in AT-SPI, the editor extension and zsh, or 10 seconds in Fcitx5. The zsh widget also clears its state on line changes or completion. Clipboard-only X11 fields need the selection to remain active. Disable this option under “Обработка текста” if desired.
+- **Transliterate a selection.** Assign a free shortcut such as `F8` under “Основные”. Select `Привет` and press the shortcut to get `Privet`. The keyboard layout stays unchanged. The predominant alphabet determines the direction. Reverse transliteration is ambiguous, so repeating the command restores the original where possible.
+
 ## How KeyFlip differs from similar tools
 
 - [Punto Switcher](https://yandex.ru/soft/punto/win/) offers automatic layout detection and text substitutions. KeyFlip waits for your shortcut. It does not autocorrect or keep a typing journal.
@@ -45,33 +48,6 @@ To fix a word in the middle of a sentence, select it and press `Ctrl+Pause`. Use
 - [xkb-switch](https://github.com/sergei-mironov/xkb-switch) controls the active X keyboard layout from the command line. KeyFlip also converts existing text by physical key position.
 
 KeyFlip remembers one pair of word variants for repeated presses. In regular fields the pair is valid for up to one minute when the text and position match. Clipboard-only X11 fields have limited identity information. Navigation keys and clicks invalidate the cached pair, but programmatic changes within a window can go undetected.
-
-## New in 0.4.1
-
-- The tray shows a blue and teal loop ![KeyFlip](icons/keyflip.svg). Pausing KeyFlip turns it gray and adds two bars ![Paused](icons/keyflip-paused.svg). The colors adapt to the Plasma panel theme.
-- KeyFlip is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).
-
-## New in 0.4.0
-
-- **Undo a selection correction.** Press `Ctrl+Pause` again, even if the selection disappeared. KeyFlip checks the result and caret position. It keeps one pair of fragments in memory, up to 4096 characters each in regular fields. Undo is available for up to a minute in AT-SPI, the editor extension and zsh, or 10 seconds in Fcitx5. The zsh widget also clears its state on line changes or completion. Clipboard-only X11 fields need the selection to remain active. Disable this option under “Обработка текста” if desired.
-- **Transliterate a selection.** Assign a free shortcut such as `F8` under “Основные”. Select `Привет` and press the shortcut to get `Privet`. The keyboard layout stays unchanged. The predominant alphabet determines the direction. Reverse transliteration is ambiguous, so repeating the command restores the original where possible.
-- **Application exclusions.** Left-click the tray icon and choose “Исключить” next to the application name. Use the same menu to remove an exclusion. The “Исключения” tab accepts one identifier per line, such as `kate` or `org.kde.kate`. If exclusions are configured and the application cannot be identified, KeyFlip skips the command.
-- **Diagnostics.** The tray menu and settings show the version, session type, layout, AT-SPI status and Fcitx5 module availability. Diagnostics contain no typed text.
-
-### Fcitx5 text safety
-
-KeyFlip skips stale and potentially truncated selections. With a direct D-Bus client it splits long results at UTF-8 boundaries. On the native Wayland protocol it rejects results larger than 4000 bytes before deleting anything. Try a smaller selection in that case.
-
-**The optional last-word buffer is off by default.** Enable the Fcitx5 fallback first, then “Отслеживать последнее слово через Fcitx5”. In fields without surrounding text, the module keeps one word in memory for up to 10 seconds after the last key, limited to 64 simple US/Russian characters including trailing spaces. It handles Backspace, focus loss and reported cursor moves. Only a manual word command sends Backspace events and the replacement. Without confirmation from the client a second correction requires new input.
-
-If the application does not report a mouse click, the replacement may affect the wrong position. An unmarked password can enter the buffer. Leave tracking off when handling secrets. Test on a sample line first.
-
-### Other features
-
-- **Trailing periods and commas.** When you request a word conversion, KeyFlip can check Russian headwords in the system Hunspell `ru_RU.dic` file. For example, `ghbdtn,` becomes `привет,` and `rke,` becomes `клуб`. The longest match wins. Unknown words and missing dictionaries use literal key mapping. Selections always use literal mapping. This option can be disabled.
-- **Double Shift** is optional. Two complete taps within 400 ms trigger a word correction. X11 uses XInput2. Wayland requires the KeyFlip module for Fcitx5 and a client that forwards Shift events.
-- **Fcitx5 fallback** is disabled by default. Install Fcitx5, select it in KDE input method settings, restart the session if required and check that the KeyFlip module is loaded. Enable the fallback in KeyFlip settings. The default mode requires the client to provide surrounding text. Password, sensitive and terminal contexts and active preedit are skipped. The module cannot confirm the edit in the client or restore a selection. Try it on sample text first.
-- KeyFlip needs no access to `/dev/input` or `/dev/uinput`. Double Shift detection and invalidating clipboard-only repeats on X11 use key and mouse events. Keys are not logged.
 
 ## Installation
 
@@ -84,7 +60,7 @@ Enable the standard **English (US)** and **Russian** layouts in KDE System Setti
 On Ubuntu 24.04 with Plasma 5, run the following in a KDE session.
 
 ```bash
-sudo apt install git build-essential cmake ninja-build pkg-config qtbase5-dev \
+sudo apt install git build-essential cmake ninja-build pkg-config qtbase5-dev libqt5svg5 \
     libkf5config-dev libkf5globalaccel-dev libatspi2.0-dev at-spi2-core \
     libxkbcommon-dev libx11-dev libxres-dev libxtst-dev libxi-dev libxcb1-dev xkb-data hunspell-ru
 ```
@@ -92,7 +68,7 @@ sudo apt install git build-essential cmake ninja-build pkg-config qtbase5-dev \
 For Debian 13 with Plasma 6, use the Qt 6 and KF6 development packages.
 
 ```bash
-sudo apt install git build-essential cmake ninja-build pkg-config qt6-base-dev qt6-declarative-dev \
+sudo apt install git build-essential cmake ninja-build pkg-config qt6-base-dev qt6-declarative-dev qt6-svg-plugins \
     libkf6config-dev libkf6globalaccel-dev libatspi2.0-dev at-spi2-core \
     libxkbcommon-dev libx11-dev libxres-dev libxtst-dev libxi-dev libxcb1-dev xkb-data hunspell-ru
 ```
@@ -150,6 +126,8 @@ Tests also verified clipboard text preservation with Klipper in Chrome and Write
 
 ## Settings
 
+A blue and teal loop in the tray means KeyFlip is active. When paused, the loop turns gray and two bars appear next to it.
+
 Right-click the tray icon for settings. Left-click for pause, exclusions, diagnostics, settings and quit. If the icon is hidden, launch KeyFlip again from the application menu. The application UI is in Russian.
 
 ![KeyFlip settings](docs/settings.png)
@@ -160,6 +138,14 @@ Right-click the tray icon for settings. Left-click for pause, exclusions, diagno
 - The default cycle is `hello world` → `HELLO WORLD` → `Hello world` → `Hello World` → `hello world`. Duplicate states are skipped for a single word. Disable “Менять регистр по кругу” to invert each letter individually.
 - Layout switching after a correction and reselecting converted text can be disabled independently.
 - Autostart is opt-in. The configuration is in `~/.config/keyfliprc` and the autostart entry is in `~/.config/autostart/keyflip.desktop`. KDE also keeps shortcut registrations in KGlobalAccel.
+
+### Additional settings
+
+- **Application exclusions.** Left-click the tray icon and choose “Исключить” next to the application name. Use the same menu to remove an exclusion. The “Исключения” tab accepts one identifier per line, such as `kate` or `org.kde.kate`. If exclusions are configured and the application cannot be identified, KeyFlip skips the command.
+- **Diagnostics.** The tray menu and settings show the version, session type, layout, AT-SPI status and Fcitx5 module availability. Diagnostics contain no typed text.
+- **Trailing periods and commas.** When you request a word conversion, KeyFlip can check Russian headwords in the system Hunspell `ru_RU.dic` file. For example, `ghbdtn,` becomes `привет,` and `rke,` becomes `клуб`. The longest match wins. Unknown words and missing dictionaries use literal key mapping. Selections always use literal mapping. This option can be disabled.
+- **Double Shift** is optional. Two complete taps within 400 ms trigger a word correction. X11 uses XInput2. Wayland requires the KeyFlip module for Fcitx5 and a client that forwards Shift events.
+- **Fcitx5 fallback** is disabled by default. Install Fcitx5, select it in KDE input method settings, restart the session if required and check that the KeyFlip module is loaded. Enable the fallback in KeyFlip settings. The default mode requires the client to provide surrounding text. Password, sensitive and terminal contexts and active preedit are skipped. The module cannot confirm the edit in the client or restore a selection. Try it on sample text first.
 
 ## Troubleshooting
 
@@ -177,6 +163,16 @@ KeyFlip runs locally. The primary method uses AT-SPI to check the field, focus a
 The X11 fallback may select and copy text, simulate typing or paste the result. Keep focus in the same field until it finishes. If an operation fails, check the text and selection before typing again. Applications can reject a paste or change formatting and undo history. Without AT-SPI, word conversion depends on Home key behavior and is limited to 256 characters. Reselection is limited to 512 characters on a single line.
 
 KeyFlip tries to restore plain text, HTML and RTF on the clipboard. Unknown formats, images, files or content over 4 MiB may cancel a fallback operation. Copied fragments can remain in Klipper history. **Avoid using these shortcuts on passwords or secrets.** Fields marked as protected through AT-SPI are skipped. Without that information, KeyFlip cannot reliably identify sensitive fields.
+
+KeyFlip needs no access to `/dev/input` or `/dev/uinput`. Double Shift detection and invalidating clipboard-only repeats on X11 use key and mouse events. Keys are not logged.
+
+### Fcitx5 text safety
+
+KeyFlip skips stale and potentially truncated selections. With a direct D-Bus client it splits long results at UTF-8 boundaries. On the native Wayland protocol it rejects results larger than 4000 bytes before deleting anything. Try a smaller selection in that case.
+
+**The optional last-word buffer is off by default.** Enable the Fcitx5 fallback first, then “Отслеживать последнее слово через Fcitx5”. In fields without surrounding text, the module keeps one word in memory for up to 10 seconds after the last key, limited to 64 simple US/Russian characters including trailing spaces. It handles Backspace, focus loss and reported cursor moves. Only a manual word command sends Backspace events and the replacement. Without confirmation from the client a second correction requires new input.
+
+If the application does not report a mouse click, the replacement may affect the wrong position. An unmarked password can enter the buffer. Leave tracking off when handling secrets. Test on a sample line first.
 
 ## Updating and removal
 
@@ -205,7 +201,7 @@ ctest --test-dir build --output-on-failure
 
 Run `printf 'Ghbdtn' | ./build/keyflip --filter word` to check conversion without a GUI. Expected output is `Привет`.
 
-The [tests](tests/) use temporary profiles. X11 tests require Xvfb, xauth, xdotool, xprop, setxkbmap, gdbus, busctl, dbus-run-session, KGlobalAccel and the applications under test. The Kickoff test expects KWin X11, Plasma 5 and the default panel. Kickoff, Cursor and FreeLens tests require Landlock and a C compiler for isolation. Writer requires python3-uno and Tk requires python3-tk. The clipboard test uses Klipper and GTK 3 for Python. Run the wrapper from the project root.
+The [tests](tests/) use temporary profiles. X11 tests require Xvfb, xauth, xdotool, xprop, setxkbmap, gdbus, busctl, python3-dbus, dbus-run-session, KGlobalAccel and the applications under test. The Kickoff test expects KWin X11, Plasma 5 and the default panel. Kickoff, Cursor and FreeLens tests require Landlock and a C compiler for isolation. Writer requires python3-uno and Tk requires python3-tk. The clipboard test uses Klipper and GTK 3 for Python. Run the wrapper from the project root.
 
 ```bash
 tests/install.sh --qt 5

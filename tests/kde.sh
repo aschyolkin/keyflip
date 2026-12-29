@@ -33,13 +33,7 @@ case $2 in
     tray)
         notifier=(org.keyflip.KeyFlip /StatusNotifierItem org.kde.StatusNotifierItem)
         check_icon() {
-            for attempt in {1..50}; do
-                result=$(busctl --user get-property "${notifier[@]}" IconName 2>/dev/null || true)
-                if [[ $result == "s \"$1\"" ]]; then echo "OK $1"; return; fi
-                sleep 0.1
-            done
-            echo "Expected icon $1, got $result" >&2
-            exit 1
+            /usr/bin/python3 tests/tray.py "$1"
         }
         toggle_pause() {
             busctl --user call "${notifier[@]}" Activate ii 100 100

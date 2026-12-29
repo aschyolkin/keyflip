@@ -1,0 +1,8 @@
+<RCC>
+  <qresource prefix="/tray">
+    <file>keyflip.svg</file>
+    <file>keyflip-dark.svg</file>
+    <file>keyflip-paused.svg</file>
+    <file>keyflip-paused-dark.svg</file>
+  </qresource>
+</RCC>
