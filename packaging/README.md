@@ -13,13 +13,23 @@
 
 ## Получить и проверить пакет
 
-В GitHub Actions откройте **Packages**, выберите успешный запуск и скачайте артефакт нужной системы. После распаковки перейдите в каталог с пакетом и выполните
+В [Releases](https://github.com/aschyolkin/keyflip/releases/latest) скачайте из **Assets** пакет своей системы и файл `SHA256SUMS`. Для Ubuntu и Debian выберите DEB с названием дистрибутива в имени.
+
+В [GitHub Packages](https://github.com/aschyolkin/keyflip/pkgs/container/keyflip) те же файлы хранятся вместе как OCI-артефакт. Скачайте их с помощью [ORAS](https://oras.land/) в отдельный каталог. Для закрытого пакета сначала выполните `oras login ghcr.io` с правом `read:packages`.
+
+```bash
+oras pull ghcr.io/aschyolkin/keyflip:latest -o keyflip-packages
+cd keyflip-packages
+sha256sum --check SHA256SUMS
+```
+
+Для сборки из GitHub Actions откройте **Packages**, выберите успешный запуск и скачайте артефакт нужной системы. После распаковки перейдите в каталог с пакетом и выполните
 
 ```bash
 sha256sum --check ./*.sha256
 ```
 
-Если скачали пакет из GitHub Releases, сохраните рядом `SHA256SUMS` из того же выпуска. В каталоге с пакетом выполните
+Для одного пакета из GitHub Releases выполните
 
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS
@@ -29,7 +39,8 @@ sha256sum --check --ignore-missing SHA256SUMS
 
 | Система | Команда установки |
 | --- | --- |
-| Ubuntu или Debian | `sudo apt install ./keyflip_*.deb` |
+| Ubuntu 24.04 | `sudo apt install ./keyflip_*_ubuntu24.04_amd64.deb` |
+| Debian 13 | `sudo apt install ./keyflip_*_debian13_amd64.deb` |
 | Fedora KDE | `sudo dnf install ./keyflip-*.rpm` |
 | Arch Linux | `sudo pacman -U ./keyflip-*.pkg.tar.zst` |
 
@@ -51,8 +62,10 @@ printf '%s\n' "$out"
 
 ## Выпустить версию
 
-Проверки запускаются для pull request, при отправке изменений в `main` и вручную через **Actions → Packages → Run workflow**. Эти запуски сохраняют пакеты и суммы SHA256 в артефактах.
+Чтобы выпустить новую версию, увеличьте `VERSION` в `CMakeLists.txt` и отправьте коммит в `main`. После сборки, CTest и проверки установки на четырёх системах workflow создаёт тег вида `v0.3.0` и публикует файлы в Releases и GitHub Packages. В GHCR тег `latest` соответствует последнему основному выпуску, а `main` - последней опубликованной сборке ветки.
 
-При отправке тега вида `v0.3.0` workflow сверяет тег с версией проекта. После успешной проверки всех четырёх пакетов он создаёт GitHub Release с пакетами и общим `SHA256SUMS`. Существующие выпуски автоматически не перезаписываются.
+Следующий коммит с той же версией получает отдельный предварительный выпуск `build-0.3.0-<12 знаков SHA>`. Если за время сборки ветка ушла вперёд, устаревшая сборка остаётся в Actions. Для pull request доступны только артефакты Actions. При отправке тега `v*` версия должна совпасть с CMake.
+
+Для повторной публикации запустите **Actions → Packages → Run workflow** на `main` или теге версии. Если релиз уже создан, публикация в GHCR использует его файлы с проверкой SHA256. Workflow повторно скачивает OCI-артефакт и сверяет его с файлами выпуска перед обновлением общих тегов.
 
 Лицензия проекта пока не указана. В RPM поле `License` содержит `unknown`, в Arch список лицензий пуст. Перед публикацией уточните условия распространения.

@@ -10,7 +10,11 @@ Typed `test Ghbdtn`? Press **Pause** to get `test Привет`. Press it again 
 
 ## Download a prebuilt package
 
-[Releases](https://github.com/aschyolkin/keyflip/releases) · [GitHub Actions packages](https://github.com/aschyolkin/keyflip/actions/workflows/packages.yml)
+[Download the latest release](https://github.com/aschyolkin/keyflip/releases/latest) · [All builds](https://github.com/aschyolkin/keyflip/releases) · [GitHub Packages](https://github.com/aschyolkin/keyflip/pkgs/container/keyflip) · [GitHub Actions](https://github.com/aschyolkin/keyflip/actions/workflows/packages.yml)
+
+Under **Releases → Assets**, download the package for your distribution and `SHA256SUMS`. Ubuntu and Debian have separate DEB files. Run `sha256sum --check --ignore-missing SHA256SUMS` in the download directory and check that your file passed. You can download release files without a GitHub account.
+
+After the current commit on `main` passes the package checks, GitHub Actions publishes the same files to Releases and GitHub Packages. Each new CMake version gets a tag such as `v0.3.0`. Later builds of that version are marked **Pre-release**. To download all four packages and checksums from GitHub Packages, run `oras pull ghcr.io/aschyolkin/keyflip:latest`. Use `:main` for the latest build of the branch.
 
 To use an Actions build, sign in to GitHub, choose a successful **Packages** run and extract the archive for your distribution under **Artifacts**. All packages target x86_64. Run `sha256sum --check ./*.sha256` in the extracted directory before installing.
 

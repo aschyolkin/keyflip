@@ -10,9 +10,13 @@
 
 ## Скачать без компиляции
 
-[Готовые выпуски](https://github.com/aschyolkin/keyflip/releases) · [Сборки GitHub Actions](https://github.com/aschyolkin/keyflip/actions/workflows/packages.yml) · [Команды установки и проверка SHA256](packaging/README.md)
+[Скачать последнюю версию](https://github.com/aschyolkin/keyflip/releases/latest) · [Все сборки](https://github.com/aschyolkin/keyflip/releases) · [GitHub Packages](https://github.com/aschyolkin/keyflip/pkgs/container/keyflip) · [Инструкции по установке](packaging/README.md)
 
-Для сборки из Actions выберите успешный запуск **Packages**, скачайте архив своей системы из **Artifacts** и распакуйте. Для скачивания артефактов Actions нужен вход в GitHub. Все пакеты рассчитаны на x86_64.
+В разделе **Releases → Assets** скачайте пакет своей системы и `SHA256SUMS`. Для Ubuntu и Debian выберите DEB с названием вашей системы в имени файла. Проверьте загрузку командой `sha256sum --check --ignore-missing SHA256SUMS` в папке с пакетом. Вход в GitHub не требуется.
+
+После успешной проверки текущего коммита `main` GitHub Actions публикует пакеты в Releases и в GitHub Packages. Новая версия из CMake получает тег вида `v0.3.0`, последующие сборки той же версии помечены **Pre-release**. В GitHub Packages все четыре файла и контрольные суммы можно получить через `oras pull ghcr.io/aschyolkin/keyflip:latest`. Для последней сборки ветки используйте `:main`.
+
+Для сборки из [Actions](https://github.com/aschyolkin/keyflip/actions/workflows/packages.yml) выберите успешный запуск **Packages**, скачайте архив своей системы из **Artifacts** и распакуйте. Для скачивания артефактов Actions нужен вход в GitHub. Все пакеты рассчитаны на x86_64.
 
 | Система | Артефакт | Формат |
 | --- | --- | --- |
