@@ -38,11 +38,11 @@ jobs:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           mkdir build-packages
-          docker run --rm -e RELEASE_TAG -v "$PWD:/src:ro" -v "$PWD/build-packages:/out" \
+          docker run --rm -e RELEASE_TAG -e GITHUB_ACTIONS -v "$PWD:/src:ro" -v "$PWD/build-packages:/out" \
             "$IMAGE" bash /src/packaging/build.sh
       - name: Install in a clean container and check the filter
         run: |
-          docker run --rm -v "$PWD/packaging:/scripts:ro" -v "$PWD/build-packages:/out:ro" \
+          docker run --rm -e GITHUB_ACTIONS -v "$PWD/packaging:/scripts:ro" -v "$PWD/build-packages:/out:ro" \
             "$IMAGE" bash /scripts/smoke.sh
       - name: Compute SHA256
         working-directory: build-packages

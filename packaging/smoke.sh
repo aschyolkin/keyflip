@@ -4,9 +4,9 @@ set -euo pipefail
 source /etc/os-release
 case "$ID" in
     ubuntu|debian)
-        export DEBIAN_FRONTEND=noninteractive
-        apt-get update
-        apt-get install -y --no-install-recommends /out/*.deb
+        # shellcheck source=packaging/apt.sh
+        source "$(dirname "$0")/apt.sh"
+        install_apt_packages /out/*.deb
         ;;
     fedora)
         dnf install -y --setopt=install_weak_deps=False /out/*.rpm

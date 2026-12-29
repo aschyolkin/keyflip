@@ -3,6 +3,8 @@ set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -m 700 "$tmp/run"
+# The inner shell expands its own HOME, pid and arguments on the private bus.
+# shellcheck disable=SC2016
 env -i HOME="$tmp" LANG=C.UTF-8 PATH=/usr/bin:/bin KEYFLIP_TEST=isolated \
     XDG_RUNTIME_DIR="$tmp/run" XDG_DATA_DIRS="${1:-}/usr/share:/usr/share" \
     FCITX_ADDON_DIRS="${1:-}/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/fcitx5:/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/fcitx5" \

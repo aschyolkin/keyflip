@@ -11,9 +11,9 @@ case "$ID" in
         else
             qt_packages=(qt6-base-dev qt6-declarative-dev libkf6config-dev libkf6globalaccel-dev)
         fi
-        export DEBIAN_FRONTEND=noninteractive
-        apt-get update
-        apt-get install -y --no-install-recommends build-essential cmake ninja-build \
+        # shellcheck source=packaging/apt.sh
+        source "$(dirname "$0")/apt.sh"
+        install_apt_packages build-essential cmake ninja-build \
             pkg-config dpkg-dev file "${qt_packages[@]}" libatspi2.0-dev libglib2.0-dev \
             libxkbcommon-dev xkb-data libx11-dev libxres-dev libxtst-dev libxi-dev libxcb1-dev \
             libfcitx5core-dev libfcitx5utils-dev dbus-daemon python3-dbus python3-gi gir1.2-glib-2.0 hunspell-ru

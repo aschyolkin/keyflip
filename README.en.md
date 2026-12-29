@@ -8,6 +8,21 @@ Typed `test Ghbdtn`? Press **Pause** to get `test Привет`. Press it again 
 
 [Installation](#installation) · [Tested environments](#tested-environments) · [Settings](#settings) · [Troubleshooting](#troubleshooting) · [Build and test](#build-and-test)
 
+## Download a prebuilt package
+
+[Releases](https://github.com/aschyolkin/keyflip/releases) · [GitHub Actions packages](https://github.com/aschyolkin/keyflip/actions/workflows/packages.yml)
+
+To use an Actions build, sign in to GitHub, choose a successful **Packages** run and extract the archive for your distribution under **Artifacts**. All packages target x86_64. Run `sha256sum --check ./*.sha256` in the extracted directory before installing.
+
+| System | Artifact | Install from the extracted directory |
+| --- | --- | --- |
+| Ubuntu 24.04 / Plasma 5 | `keyflip-ubuntu-24.04-qt5-x86_64` | `sudo apt install ./keyflip_*.deb` |
+| Debian 13 / Plasma 6 | `keyflip-debian-13-qt6-x86_64` | `sudo apt install ./keyflip_*.deb` |
+| Fedora KDE 44 | `keyflip-fedora-44-qt6-x86_64` | `sudo dnf install ./keyflip-*.rpm` |
+| Arch Linux | `keyflip-arch-qt6-x86_64` | `sudo pacman -U ./keyflip-*.pkg.tar.zst` |
+
+Start KeyFlip from the KDE application menu. Right-click its tray icon and check “Запускать KeyFlip при входе в систему” to enable autostart. Double Shift and the Fcitx5 fallback are off by default. Install `hunspell-ru` for word punctuation support. See below for zsh and editor setup.
+
 ## Shortcuts
 
 | Default shortcut | Action | Example |
@@ -26,7 +41,7 @@ To fix a word in the middle of a sentence, select it and press `Ctrl+Pause`. Use
 
 KeyFlip remembers one pair of word variants for repeated presses. In regular fields the pair is valid for up to one minute when the text and position match. Clipboard-only X11 fields have limited identity information. Navigation keys and clicks invalidate the cached pair, but programmatic changes within a window can go undetected.
 
-## Manual correction options
+## New in 0.3.0
 
 - **Trailing periods and commas.** When you request a word conversion, KeyFlip can check Russian headwords in the system Hunspell `ru_RU.dic` file. For example, `ghbdtn,` becomes `привет,` and `rke,` becomes `клуб`. The longest match wins. Unknown words and missing dictionaries use literal key mapping. Selections always use literal mapping. This option can be disabled.
 - **Double Shift** is optional. Two complete taps within 400 ms trigger a word correction. X11 uses XInput2. Wayland requires the KeyFlip module for Fcitx5 and a client that forwards Shift events.
@@ -104,9 +119,9 @@ Integration tests ran in isolated X11 sessions under Xvfb on Ubuntu 24.04 with Q
 | VS Code 1.149.1 | All three actions, undo and repeated presses in a file with one caret. 10 Pause presses in integrated local zsh | `--code`, plus `--zsh` for the terminal |
 | Cursor 1.7.54 | Pause in a file and local zsh. All three actions in Find and a chat draft | `--cursor`, plus `--zsh` for the terminal |
 | FreeLens 2.1.0 | Catalog search, local zsh, focus returning from the terminal to search | `--zsh` for the terminal |
-| Tk Entry | All three actions in an application without a dedicated rule | Optional X11 mode |
+| Tk Entry | All three actions and invalidation of the last correction when switching fields in one window | Optional X11 mode |
 
-Tests also verified clipboard text preservation with Klipper in Chrome and Writer, and HTML clipboard preservation in Chrome. Virtual KWin Wayland 5.27 and 6.3.6 sessions verified D-Bus layout switching and the `--switch` filter. The module was also tested with an isolated Fcitx5 input context. Plasma 6 application coverage remains limited. On Wayland, KeyFlip uses AT-SPI for text access and KWin over D-Bus for layout switching. The X11 fallback is disabled there. Some fields, especially webviews and custom editors, may be inaccessible.
+Tests also verified clipboard text preservation with Klipper in Chrome and Writer, and HTML clipboard preservation in Chrome. Virtual KWin Wayland 5.27 and 6.3.6 sessions verified D-Bus layout switching and the `--switch` filter. An isolated Fcitx5 client verified ten consecutive swaps, selection changes, double Shift, focus loss and skipping protected fields. The Qt 5 field test also verifies ten presses on an ambiguous word and double Shift. Plasma 6 application coverage remains limited. On Wayland, KeyFlip uses AT-SPI for text access and KWin over D-Bus for layout switching. The X11 fallback is disabled there. Some fields, especially webviews and custom editors, may be inaccessible.
 
 ## Settings
 

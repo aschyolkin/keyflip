@@ -15,9 +15,16 @@ field = tk.Entry(root)
 field.pack()
 field.insert(0, "test Ghbdtn")
 field.icursor(tk.END)
+second = tk.Entry(root)
+second.pack()
+second.insert(0, "ghbdtnб")
+third = tk.Entry(root)
+third.pack()
+third.insert(0, "привет,")
 field.focus_force()
 def report():
-    root.title("Unlisted|" + field.get())
+    active = root.focus_get()
+    root.title("Unlisted|" + (active if active in (second, third) else field).get())
     root.after(40, report)
 report()
 root.mainloop()
@@ -43,3 +50,18 @@ sleep 1
 result=$(xdotool getwindowname "$wid")
 echo "$result"
 [[ $result == "Unlisted|еуые привет" ]]
+# Both fields have the same prefix and X window. The second field must not
+# restore the first field's ambiguous original after a focus change.
+xdotool key Tab End
+sleep .25
+for expected in 'привет,' 'ghbdtnб' 'привет,' 'ghbdtn?'; do
+    if [[ $expected == 'ghbdtn?' ]]; then
+        xdotool key Tab End
+        sleep .25
+    fi
+    xdotool key Pause
+    sleep .8
+    result=$(xdotool getwindowname "$wid")
+    echo "$result"
+    [[ $result == "Unlisted|$expected" ]]
+done
