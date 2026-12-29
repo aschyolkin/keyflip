@@ -393,7 +393,7 @@ private:
 // Let the host application resolve which editor or terminal has focus.
 std::optional<QString> dispatchIntegrated(Desktop &desktop, Command command, const Options &options)
 {
-    if (QGuiApplication::platformName() != "xcb" || qEnvironmentVariable("XDG_SESSION_TYPE") == "wayland")
+    if (!isNativeX11())
         return std::nullopt;
     Target t;
     pending.window = 0;
@@ -451,7 +451,7 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
                              const Transform &transform, const Options &options,
                              const QString &knownSelection, bool readOnly, bool codeField)
 {
-    if (QGuiApplication::platformName() != "xcb" || qEnvironmentVariable("XDG_SESSION_TYPE") == "wayland")
+    if (!isNativeX11())
         return std::nullopt;
     Target t;
     if (codeField) {
@@ -497,9 +497,21 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
     if (!access && !selected) {
         // Ctrl+Shift+Left can toggle the XKB group. Select the line prefix
         // and trim the selection from its active end when possible.
+        const auto previousOwner = XGetSelectionOwner(t.display, XA_PRIMARY);
         if (!t.press(XK_Home, XK_Shift_L))
             return failed;
         const QString prefix = backup.copy();
+        if (prefix.isEmpty()) {
+            // Only collapse a new selection if copying failed. At column zero
+            // Shift+Home selects nothing and Right would move the caret.
+            const auto owner = XGetSelectionOwner(t.display, XA_PRIMARY);
+            if ((owner != previousOwner || t.verifyPrimary) && t.sameClient(owner)
+                && !t.clipboard->text(QClipboard::Selection).isEmpty()) {
+                t.press(XK_Right);
+                return failed;
+            }
+            return QString();
+        }
         input = Transform::lastWord(prefix);
         if (input.isEmpty() || input.size() > 256 || input.toUcs4().size() != input.size()) {
             t.press(XK_Right);

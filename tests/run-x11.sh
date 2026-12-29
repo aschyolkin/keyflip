@@ -12,6 +12,6 @@ suite=tests/x11.sh
 if [[ $# -ge 2 ]]; then suite=tests/kde.sh; fi
 case "${2:-}" in
     kickoff|kickoff-no-atspi) suite=tests/kickoff.sh ;;
-    vscode|cursor|freelens|writer|chrome|other|clipboard) suite="tests/$2.sh" ;;
+    vscode|cursor|freelens|writer|chrome|other|clipboard|konsole-shell) suite="tests/$2.sh" ;;
 esac
 xvfb-run -a -s '-screen 0 1024x768x24 -noreset' dbus-run-session -- bash "$suite" "$@"

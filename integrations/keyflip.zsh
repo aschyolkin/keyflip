@@ -30,7 +30,7 @@ _keyflip_apply() {
     unsetopt monitor
     setopt extendedglob
     local op=$1 flags=$2 keep=$3 part result stem target
-    local -i begin end selected=0
+    local -i begin end selected=0 rc=0
     local -a args
     local -i undo=0
     [[ $op == (selection|translit) && ${5:-} == undo ]] && undo=1
@@ -64,15 +64,23 @@ _keyflip_apply() {
         [[ $_keyflip_target == us ]] && target=ru || target=us
         (( undo )) && target=$_keyflip_target
         if [[ $flags == switch && $op != translit ]]; then
-            command "$_keyflip_bin" --layout "$target" || return 1
+            command "$_keyflip_bin" --layout "$target" || rc=$?
+            (( rc == 0 || rc == 3 )) || return 1
         fi
     else
         _keyflip_forget
         [[ $flags == switch ]] && args+=(--switch)
         [[ ${4:-} == ru ]] && args+=(--ru)
         [[ $op == word ]] && args+=(--report-layout)
-        # Keep trailing line breaks across the command substitution.
-        result=$(print -rn -- "$part" | command "$_keyflip_bin" --filter "$op" "${args[@]}" && print -rn .) || return 1
+        # Preserve trailing line breaks and the filter's exit status.
+        result=$(
+            print -rn -- "$part" | command "$_keyflip_bin" --filter "$op" "${args[@]}"
+            rc=$?
+            print -rn .
+            exit $rc
+        ) || rc=$?
+        # Status 3 means the text was written before the layout switch failed.
+        [[ $rc == 0 || ( $rc == 3 && $flags == switch ) ]] || return 1
         result=${result%.}
         if [[ $op == word ]]; then
             target=${result[1,2]}
@@ -99,6 +107,7 @@ _keyflip_apply() {
     else
         _keyflip_forget
     fi
+    return $rc
 }
 
 _keyflip_receive() {
@@ -106,8 +115,13 @@ _keyflip_receive() {
     read -r -u "$1" op flags keep layout reverse || return
     case $op in
         word|selection|case|invert|translit)
-            _keyflip_apply "$op" "$flags" "$keep" "$layout" "$reverse" ||
-                zle -M "KeyFlip: проверьте доступность раскладок US и RU."
+            _keyflip_apply "$op" "$flags" "$keep" "$layout" "$reverse" || {
+                if (( $? == 3 )); then
+                    zle -M "KeyFlip: текст изменён, но не удалось сменить раскладку. Проверьте US и RU."
+                else
+                    zle -M "KeyFlip: не удалось обработать текст."
+                fi
+            }
             ;;
     esac
     zle -R

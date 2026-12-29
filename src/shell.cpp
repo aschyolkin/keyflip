@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QThread>
 #include <QFile>
+#include <QFileInfo>
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -71,7 +72,7 @@ Session currentSession(int pid)
     return {service, path, process.value(), foreground.value()};
 }
 
-// Only local clients with a raw foreground tty can accept bracketed paste.
+// Check the local tty only. SSH uses raw mode even during a remote password prompt.
 int clientColumns(int pid)
 {
     const auto path = QFile::encodeName("/proc/" + QString::number(pid) + "/fd/0");
@@ -103,6 +104,15 @@ QString clientMarker(int pid)
     return {};
 }
 
+bool terminalClient(int pid)
+{
+    if (pid <= 0)
+        return false;
+    const auto path = QFile::symLinkTarget("/proc/" + QString::number(pid) + "/exe");
+    const auto name = QFileInfo(path).fileName();
+    return name == "bash" || name == "ssh" || name == "docker" || name == "kubectl" || name == "tmux";
+}
+
 bool writeZle(int pid, const std::function<bool()> &focused, Command command,
               const Options &options, Language current, int lens = 0)
 {
@@ -117,11 +127,7 @@ bool writeZle(int pid, const std::function<bool()> &focused, Command command,
     if (fd < 0)
         return false;
     struct stat info{};
-    QByteArray token = command == Command::Selection ? "selection" : "word";
-    if (command == Command::Translit)
-        token = "translit";
-    if (command == Command::LetterCase)
-        token = options.cycle ? "case" : "invert";
+    QByteArray token = command == Command::LetterCase && !options.cycle ? "invert" : commandName(command);
     token += options.switchLayout ? " switch" : " keep";
     token += options.reselect ? " select" : " collapse";
     token += current == Language::RU ? " ru" : " us";
@@ -172,12 +178,16 @@ QString sendToKonsole(int terminal, const std::function<bool()> &focused, Comman
     const auto active = [&] { return focused() && currentSession(terminal) == session; };
     const int pid = session.foreground;
     const auto marker = pid > 0 ? clientMarker(pid) : QString();
-    if (marker.isEmpty()) {
-        if (pid > 0 && pid != session.shell)
-            return "KeyFlip не поддерживает активную программу в Konsole.";
-        if (writeZle(session.shell, active, command, options, desktop.current()))
+    const bool shell = marker.isEmpty();
+    if (shell) {
+        if ((pid <= 0 || pid == session.shell)
+            && writeZle(session.shell, active, command, options, desktop.current()))
             return {};
-        return "В активной вкладке нет обработчика KeyFlip. После подключения keyflip.zsh откройте новую вкладку zsh.";
+        if (!options.terminalMode || !terminalClient(pid)) {
+            if (pid <= 0 || pid == session.shell)
+                return "В активной вкладке нет обработчика KeyFlip. Проверьте настройки Konsole в KeyFlip.";
+            return "KeyFlip не поддерживает активную программу в Konsole.";
+        }
     }
     if (selectionOnly(command))
         return "В строке запроса используйте исправление слова без выделения.";
@@ -189,22 +199,30 @@ QString sendToKonsole(int terminal, const std::function<bool()> &focused, Comman
     const int columns = clientColumns(pid);
     const auto prefix = access.terminalPrefix(columns);
     const auto &line = prefix.second;
-    int start = 0;
-    while (start < line.size() && line.at(start) == ' ')
-        ++start;
-    if (!line.mid(start).startsWith(marker))
-        return unavailable;
-    const auto word = Transform::lastWord(line.mid(start + marker.size()));
+    QString word;
+    if (shell) {
+        word = Transform::terminalWord(line);
+    } else {
+        int start = 0;
+        while (start < line.size() && line.at(start) == ' ')
+            ++start;
+        if (!line.mid(start).startsWith(marker))
+            return unavailable;
+        word = Transform::lastWord(line.mid(start + marker.size()));
+    }
     if (word.isEmpty())
         return {};
     // One DEL per cell. Reject control codes, combining marks and wide glyphs.
     if (word.size() > 256)
         return unavailable;
     for (QChar c : word)
-        if (!(c >= ' ' && c <= '~') && !(c >= u'А' && c <= u'я') && c != u'Ё' && c != u'ё')
+        if (!(c >= ' ' && c <= '~') && !(c >= u'А' && c <= u'я') && c != u'Ё' && c != u'ё'
+            && !(shell && c == u'№'))
             return unavailable;
-    const auto key = QStringLiteral("konsole:%1:%2:%3:%4")
+    auto key = QStringLiteral("konsole:%1:%2:%3:%4")
         .arg(pid).arg(session.path).arg(prefix.first).arg(line.size());
+    if (shell)
+        key += QStringLiteral(":%1:%2").arg(terminal).arg(qHash(line.left(line.size() - word.size())));
     const auto change = command == Command::LetterCase
         ? Change{Transform::letterCase(word, options.cycle)}
         : desktop.repeat.next(transform, key, word, desktop.current(), options.punctuation);
@@ -212,24 +230,33 @@ QString sendToKonsole(int terminal, const std::function<bool()> &focused, Comman
         return {};
 
     QDBusInterface tab(session.service, session.path, "org.kde.konsole.Session");
-    if (!tab.isValid() || !active() || clientColumns(pid) != columns
-        || access.terminalPrefix(columns) != prefix)
+    if (!tab.isValid() || !active() || clientColumns(pid) != columns ||
+        (shell && !terminalClient(pid)) || access.terminalPrefix(columns) != prefix)
         return unavailable;
     // A single message to the pinned tab, without Enter or the system clipboard.
-    const auto keys = QString(word.size(), QChar(0x7f)) + "\x1b[200~" + change.text + "\x1b[201~";
+    // Shell line editors may not have enabled bracketed paste.
+    const auto keys = QString(word.size(), QChar(0x7f)) +
+        (shell ? change.text : "\x1b[200~" + change.text + "\x1b[201~");
     QDBusReply<void> sent = tab.call("sendText", keys);
     // A read-only tab can acknowledge sendText without changing the draft.
     // Wait for the client's redraw before switching layouts or handling repeats.
     const auto expected = line.left(line.size() - word.size()) + change.text;
     QElapsedTimer timer;
     timer.start();
-    while (sent.isValid() && timer.elapsed() < 450) {
+    while (sent.isValid() && timer.elapsed() < (shell ? 1200 : 450)) {
         QThread::msleep(15);
         const auto result = access.terminalPrefix(columns);
         if (result.first != prefix.first || result.second != expected)
             continue;
-        if (command == Command::Word)
-            desktop.repeat.remember(key, word, change);
+        if (shell && (!active() || !access.stillFocused()))
+            return unavailable;
+        if (command == Command::Word) {
+            // Only retain a terminal pair when navigation and focus are observable.
+            if (!shell)
+                desktop.repeat.remember(key, word, change);
+            else if (isNativeX11() && access.available())
+                desktop.repeat.remember(key, word, change, Repeat::Scope::Terminal);
+        }
         if (options.switchLayout && change.target != Language::Unknown && active() && access.stillFocused()
             && !desktop.switchTo(change.target))
             return "Не удалось сменить раскладку. Проверьте US и RU в KDE.";
@@ -242,11 +269,10 @@ int terminalCommand(const QStringList &arguments)
 {
     if (arguments.size() != 4 && arguments.size() != 5)
         return 2;
-    const auto op = arguments.at(2);
+    const auto command = parseCommand(arguments.at(2));
     const int pid = arguments.at(3).toInt();
-    if (pid <= 0 || (op != "word" && op != "selection" && op != "case" && op != "translit"))
+    if (pid <= 0 || !command)
         return 2;
-    const auto command = parseCommand(op);
     const auto options = readOptions();
     if (Transform::excluded(options.excluded, arguments.value(4, "code")))
         return 0;
@@ -254,7 +280,7 @@ int terminalCommand(const QStringList &arguments)
         QFile comm("/proc/" + QString::number(pid) + "/comm");
         return comm.open(QIODevice::ReadOnly) && comm.readLine().trimmed() == "zsh";
     };
-    return writeZle(pid, isShell, command, options, filterLayout()) ? 0 : 1;
+    return writeZle(pid, isShell, *command, options, filterLayout()) ? 0 : 1;
 }
 
 // Input and output use pipes so command contents never appear in argv.

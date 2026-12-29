@@ -1,0 +1,42 @@
+name: X11 and zsh
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LC_ALL: C.UTF-8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config qtbase5-dev libqt5svg5 \
+            libkf5config-dev libkf5globalaccel-dev libkf5globalaccel-bin \
+            libatspi2.0-dev at-spi2-core libglib2.0-dev libglib2.0-bin dbus-daemon \
+            libxkbcommon-dev libx11-dev libxres-dev libxtst-dev libxi-dev libxcb1-dev \
+            xkb-data x11-xkb-utils xvfb xauth xdotool fonts-dejavu-core hunspell-ru python3-tk zsh konsole
+      - name: Build with Qt 5
+        run: |
+          cmake -S . -B build -G Ninja -DKEYFLIP_QT_MAJOR=5 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --parallel 2 --target keyflip test-field
+      - name: Check the zsh widget
+        run: PATH="$PWD/build:$PATH" zsh -fic 'source tests/zsh.zsh' </dev/null
+      - name: Check Qt fields under Xvfb
+        run: tests/run-x11.sh build
+      - name: Check Tk fields under Xvfb
+        run: tests/run-x11.sh build other
+      - name: Check Konsole shell fallback and password prompts under Xvfb
+        run: tests/run-x11.sh build konsole-shell

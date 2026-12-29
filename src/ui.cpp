@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "desktop.h"
 #include "transform.h"
 
 #include <KConfig>
@@ -107,6 +108,7 @@ Options readOptions()
     options.undoSelection = group.readEntry("UndoSelection", options.undoSelection);
 
     options.extraX11 = group.readEntry("ExtraX11", options.extraX11);
+    options.terminalMode = group.readEntry("TerminalMode", options.terminalMode);
     options.punctuation = group.readEntry("Punctuation", options.punctuation);
     options.doubleShift = group.readEntry("DoubleShift", options.doubleShift);
     options.fcitx = group.readEntry("Fcitx", options.fcitx);
@@ -132,6 +134,7 @@ bool writeOptions(const Options &options)
     group.writeEntry("Reselect", options.reselect);
     group.writeEntry("UndoSelection", options.undoSelection);
     group.writeEntry("ExtraX11", options.extraX11);
+    group.writeEntry("TerminalMode", options.terminalMode);
     group.writeEntry("Punctuation", options.punctuation);
     group.writeEntry("DoubleShift", options.doubleShift);
     group.writeEntry("Fcitx", options.fcitx);
@@ -520,10 +523,22 @@ void Ui::showSettings()
                             "Если приложение не пометило поле пароля, пароль тоже может попасть в память. "
                             "Если курсор сместится, модуль может заменить другой текст."));
     methods->addWidget(extraX11);
-    extraX11->setVisible(QGuiApplication::platformName() == "xcb"
-                         && qEnvironmentVariable("XDG_SESSION_TYPE") != "wayland");
+    extraX11->setVisible(isNativeX11());
     checks->addWidget(fallback);
     checks->addStretch();
+
+    auto *terminal = page("Konsole");
+    auto *terminalMode = new QCheckBox("Исправлять видимое слово в Bash, SSH, Docker, kubectl и tmux");
+    terminal->addWidget(terminalMode);
+    terminal->addWidget(note("Только в Konsole, когда видны приглашение оболочки и слово перед курсором. "
+                             "Доступны исправление слова и смена регистра. Для zsh остаётся виджет ZLE."));
+    terminal->addWidget(note("KeyFlip читает строку по горячей клавише через AT-SPI. "
+                             "Для повтора в X11 исправленное слово и его исходный вариант "
+                             "остаются в памяти до 10 секунд."));
+    terminal->addWidget(note("Не используйте при вводе паролей и секретов. Удалённая программа может "
+                             "изменить строку до получения исправления. Отключите копирование ввода "
+                             "в другие вкладки и дождитесь появления текста на экране."));
+    terminal->addStretch();
 
     auto *apps = page("Исключения");
     apps->addWidget(note("Укажите по одному идентификатору программы в строке. "
@@ -545,6 +560,7 @@ void Ui::showSettings()
         undoSelection->setChecked(values.undoSelection);
         autostart->setChecked(values.autostart);
         extraX11->setChecked(values.extraX11);
+        terminalMode->setChecked(values.terminalMode);
         punctuation->setChecked(values.punctuation);
         doubleShift->setChecked(values.doubleShift);
         fcitx->setChecked(values.fcitx);
@@ -577,6 +593,7 @@ void Ui::showSettings()
         next.undoSelection = undoSelection->isChecked();
         next.autostart = autostart->isChecked();
         next.extraX11 = extraX11->isChecked();
+        next.terminalMode = terminalMode->isChecked();
         next.punctuation = punctuation->isChecked();
         next.doubleShift = doubleShift->isChecked();
         next.fcitx = fcitx->isChecked();

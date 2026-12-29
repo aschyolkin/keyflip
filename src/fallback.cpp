@@ -2,7 +2,6 @@
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusReply>
-#include <QGuiApplication>
 
 namespace {
 const auto service = QStringLiteral("org.keyflip.Input");
@@ -27,8 +26,7 @@ void InputBridge::configure(const Options &options, bool enabled)
     tracking = enabled && options.fcitx && options.tracking;
     undoSelection = enabled && options.undoSelection;
     excluded = options.excluded;
-    listen = enabled && options.doubleShift && (QGuiApplication::platformName() != "xcb" ||
-        qEnvironmentVariable("XDG_SESSION_TYPE") == "wayland");
+    listen = enabled && options.doubleShift && !isNativeX11();
     arm();
 }
 
@@ -71,9 +69,7 @@ std::optional<QString> InputBridge::edit(Command command, const Options &options
     if (!options.fcitx)
         return std::nullopt;
     auto message = request("Edit");
-    message << (command == Command::Word ? QStringLiteral("word") :
-                command == Command::Selection ? QStringLiteral("selection") :
-                command == Command::Translit ? QStringLiteral("translit") : QStringLiteral("case"))
+    message << QString::fromLatin1(commandName(command))
             << (desktop.current() == Language::RU) << options.punctuation << options.cycle;
     QDBusReply<QString> reply = QDBusConnection::sessionBus().call(message, QDBus::Block, 700);
     if (!reply.isValid()) {

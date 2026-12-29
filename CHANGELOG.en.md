@@ -2,6 +2,15 @@
 
 [User guide](README.en.md) · [Русский](CHANGELOG.md)
 
+## [0.5.0](https://github.com/aschyolkin/keyflip/releases/tag/v0.5.0)
+
+- The new Konsole option checks the visible word on demand for Bash, SSH, Docker, kubectl and tmux. It is off by default.
+- When AT-SPI reports an intervening edit, Pause converts the word afresh even if the text and caret position match the previous result.
+- Case cycling returns to lowercase for phrases such as `a b`.
+- The zsh widget keeps the corrected text and displays a warning if the layout switch fails.
+- Pressing Pause at the start of a line no longer moves the caret right in clipboard-only X11 fields.
+- Before publishing packages, GitHub Actions tests Qt and Tk shortcuts and Konsole mode under Xvfb and runs the zsh widget tests.
+
 ## [0.4.2](https://github.com/aschyolkin/keyflip/releases/tag/v0.4.2)
 
 - Fixed a blank tray icon after upgrading. KeyFlip sends Plasma the rendered icon in six sizes, so the panel can display it without restarting.

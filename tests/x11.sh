@@ -47,11 +47,22 @@ expect() {
 }
 expect Pause 'test Привет  ||1'
 expect Pause 'test Ghbdtn  ||0'
+# The same punctuation key has different meanings in the two layouts.
+invoke Reset '?' 1 0 false
+expect Pause ',||1'
+invoke Reset '?' 1 0 false
+expect Pause '&||0'
 invoke Reset 'ghbdtnб' 7 0 false
 for _ in {1..5}; do
     expect Pause 'привет,||1'
     expect Pause 'ghbdtnб||0'
 done
+# The same result and caret after an intervening edit are a new word.
+expect Pause 'привет,||1'
+invoke Reset 'другое' 6 0 false
+invoke Reset 'привет,' 7 0 false
+sleep 0.1
+expect Pause 'ghbdtn?||0'
 invoke Reset 'Ghbdtn' 6 0 false
 expect double-shift 'Привет||1'
 expect double-shift 'Ghbdtn||0'

@@ -1,8 +1,29 @@
 #include "transform.h"
 #include <QFile>
+#include <QRegularExpression>
 #include <xkbcommon/xkbcommon.h>
+#include <algorithm>
+#include <array>
 #include <memory>
 #include <stdexcept>
+
+namespace {
+// Stable identifiers shared by KGlobalAccel, the editor, zsh and Fcitx5.
+constexpr std::array commandNames{"word", "selection", "case", "translit"};
+}
+
+const char *commandName(Command command)
+{
+    return commandNames.at(static_cast<size_t>(command));
+}
+
+std::optional<Command> parseCommand(const QString &action)
+{
+    for (size_t i = 0; i < commandNames.size(); ++i)
+        if (action == commandNames[i])
+            return static_cast<Command>(i);
+    return std::nullopt;
+}
 
 Transform::Transform()
 {
@@ -108,15 +129,22 @@ Change Transform::word(const QString &input, Language hint, bool punctuation) co
 Change Repeat::next(const Transform &transform, const QString &context, const QString &input,
                     Language hint, bool punctuation)
 {
-    const bool match = !key.isEmpty() && context == key && input == after &&
-        std::chrono::steady_clock::now() - saved < std::chrono::minutes(1);
+    const bool match = matchesContext(context) && input == after && remainingMs() > 0;
     const auto result = match ? Change{before, target == Language::RU ? Language::US : Language::RU}
                               : transform.word(input, hint, punctuation);
     clear();
     return result;
 }
 
-void Repeat::remember(const QString &context, const QString &input, const Change &change)
+int Repeat::remainingMs() const
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (expires <= now)
+        return 0;
+    return int(std::chrono::duration_cast<std::chrono::milliseconds>(expires - now).count());
+}
+
+void Repeat::remember(const QString &context, const QString &input, const Change &change, Scope kind)
 {
     clear();
     if (context.isEmpty() || input.size() > 4096 || change.text == input || change.target == Language::Unknown)
@@ -125,7 +153,9 @@ void Repeat::remember(const QString &context, const QString &input, const Change
     before = input;
     after = change.text;
     target = change.target;
-    saved = std::chrono::steady_clock::now();
+    scope = kind;
+    expires = std::chrono::steady_clock::now() +
+        (terminal() ? std::chrono::seconds(10) : std::chrono::minutes(1));
 }
 
 bool Transform::excluded(const QStringList &names, const QString &program)
@@ -206,8 +236,12 @@ QString Transform::transliterate(const QString &input)
             if (part == "y") {
                 const bool afterVowel = i > 0 && QStringLiteral("aeiou").contains(input.at(i - 1).toLower());
                 replacement = afterVowel ? QChar(u'й') : QChar(u'ы');
-            } else if (part == "j" || part == "h" || part == "sch")
-                replacement = part == "j" ? QChar(u'й') : part == "h" ? QChar(u'х') : QChar(u'щ');
+            } else if (part == "j")
+                replacement = QChar(u'й');
+            else if (part == "h")
+                replacement = QChar(u'х');
+            else if (part == "sch")
+                replacement = QChar(u'щ');
             else if (idx >= 0)
                 replacement = letters.at(idx);
             else
@@ -215,8 +249,13 @@ QString Transform::transliterate(const QString &input)
             consumed = n;
             break;
         }
-        result += !consumed ? c : c.isUpper() ? replacement.toUpper() : replacement;
-        i += consumed ? consumed : 1;
+        if (consumed == 0) {
+            result += c;
+            ++i;
+        } else {
+            result += c.isUpper() ? replacement.toUpper() : replacement;
+            i += consumed;
+        }
     }
     return result;
 }
@@ -245,14 +284,12 @@ QString Transform::letterCase(const QString &input, bool cycle)
         }
         boundary = !c.isLetterOrNumber() && !c.isMark();
     }
-    if (input == lower)
-        return upper;
-    if (input == upper)
-        return sentence == upper ? lower : sentence;
-    if (input == sentence)
-        return title == sentence ? lower : title;
-    if (input == title)
-        return lower;
+    // Non-adjacent forms can coincide, e.g. title and uppercase for "я и".
+    QStringList forms{lower, upper, sentence, title};
+    forms.removeDuplicates();
+    const auto index = forms.indexOf(input);
+    if (index >= 0)
+        return forms.at((index + 1) % forms.size());
     // A word typed with an inverted Caps Lock starts in lower case.
     if (input == letterCase(sentence, false))
         return sentence;
@@ -268,4 +305,22 @@ QString Transform::lastWord(const QString &prefix)
     while (start && !prefix.at(start - 1).isSpace())
         --start;
     return start == end ? QString() : prefix.mid(start);
+}
+
+QString Transform::terminalWord(const QString &prefix)
+{
+    // Match the prompt on this row only. Never treat a label, a wrapped
+    // continuation or the prompt itself as input to erase.
+    static const QRegularExpression prompt(QStringLiteral(
+        R"(^ *(?:[\w@.:~/+\-]+|\[[^\]\r\n]{1,128}\])? *[$#%❯] +)"));
+    static const QRegularExpression sensitive(QStringLiteral(
+        R"((?:password|passphrase|passcode|парол|секрет|токен|\b(?:pin|otp|token|secret)\b|\*{2}|[•●]))"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto match = prompt.match(prefix);
+    if (!match.hasMatch() || sensitive.match(prefix).hasMatch())
+        return {};
+    const auto word = lastWord(prefix.mid(match.capturedEnd()));
+    if (word.size() > 64 || !std::any_of(word.cbegin(), word.cend(), [](QChar c) { return c.isLetter(); }))
+        return {};
+    return word;
 }

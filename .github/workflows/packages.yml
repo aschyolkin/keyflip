@@ -11,6 +11,9 @@ permissions:
   contents: read
 
 jobs:
+  x11:
+    uses: ./.github/workflows/x11.yml
+
   wayland:
     uses: ./.github/workflows/wayland.yml
 
@@ -64,7 +67,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [package, wayland]
+    needs: [package, x11, wayland]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:

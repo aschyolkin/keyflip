@@ -19,6 +19,7 @@ struct Options {
     bool reselect = true;
     bool autostart = false;
     bool extraX11 = false;
+    bool terminalMode = false;
     bool punctuation = true;
     bool doubleShift = false;
     bool fcitx = false;

@@ -48,6 +48,7 @@ public:
     std::function<void()> tapped;
     std::function<void()> moved;
     std::function<void()> clicked;
+    bool shellNavigation = false;
 private:
     struct Impl;
     std::unique_ptr<Impl> d;

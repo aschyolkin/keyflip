@@ -15,6 +15,18 @@ int main(int argc, char **argv)
             ++failures;
         }
     };
+    const auto checkCommand = [&](Command command, const QString &name) {
+        check(QString::fromLatin1(commandName(command)), name);
+        if (parseCommand(name) != command)
+            ++failures;
+    };
+    checkCommand(Command::Word, "word");
+    checkCommand(Command::Selection, "selection");
+    checkCommand(Command::LetterCase, "case");
+    checkCommand(Command::Translit, "translit");
+    // "invert" is only a filter/ZLE operation, never a global shortcut.
+    if (parseCommand("invert") || parseCommand("") || parseCommand("Word"))
+        ++failures;
     check(t.layout("Ghbdtn? rfr ltkf&").text, "Привет, как дела?");
     check(t.transliterate("Привет, мир! 👋"), "Privet, mir! 👋");
     check(t.transliterate("Privet, mir! 👋"), "Привет, мир! 👋");
@@ -22,6 +34,7 @@ int main(int argc, char **argv)
     check(t.transliterate("Yozh, Shchuka, SHYOLK"), "Ёж, Щука, ШЁЛК");
     check(t.transliterate("Йога, юла, я, объект"), "Yoga, yula, ya, ob''ekt");
     check(t.transliterate("Moy syn"), "Мой сын");
+    check(t.transliterate("J h sch Shch! 42"), "Й х щ Щ! 42");
     check(t.transliterate(""), "");
     check(t.transliterate("42 - 😃"), "42 - 😃");
     if (!Transform::excluded({"Kate"}, "org.kde.kate.desktop") ||
@@ -73,6 +86,26 @@ int main(int argc, char **argv)
     check(t.lastWord("Ghbdtn\n   "), "");
     check(t.lastWord("   "), "");
     check(t.lastWord("ltkf"), "ltkf");
+    check(t.terminalWord("andrey:work/ $ echo Ghbdtn  "), "Ghbdtn  ");
+    check(t.terminalWord("user@host:~$ ghbdtn"), "ghbdtn");
+    check(t.terminalWord("[user@host ~]# echo привет"), "привет");
+    check(t.terminalWord("bash-5.2$ ghbdtn"), "ghbdtn");
+    check(t.terminalWord("$ "), "");
+    check(t.terminalWord("Password: "), "");
+    check(t.terminalWord("[sudo] пароль для user: "), "");
+    check(t.terminalWord("test$ Password: abc"), "");
+    check(t.terminalWord("test$ TOKEN=abc"), "");
+    check(t.terminalWord("test$ ••••"), "");
+    check(t.terminalWord("test$ ab***"), "");
+    check(t.terminalWord("test$ 123456"), "");
+    check(t.terminalWord("wrapped ghbdtn"), "");
+    check(t.terminalWord("$ " + QString(65, 'x')), "");
+    repeat.remember("term", "ghbdtnб", {"привет,", Language::RU}, Repeat::Scope::Terminal);
+    if (!repeat.terminal() || repeat.remainingMs() <= 0 || repeat.remainingMs() > 10000)
+        ++failures;
+    check(repeat.next(t, "term", "привет,", Language::RU, true).text, "ghbdtnб");
+    if (repeat.terminal() || repeat.remainingMs() != 0)
+        ++failures;
     check(t.letterCase("пРиВеТ Hi", false), "ПрИвЕт hI");
     check(t.letterCase("пРИВЕТ МИР", true), "Привет мир");
     check(t.letterCase("Привет", true), "привет");
@@ -82,5 +115,13 @@ int main(int argc, char **argv)
         current = t.letterCase(current, true);
         check(current, next);
     }
+    // Title case can duplicate uppercase even when sentence case differs.
+    current = "я и";
+    for (auto next : {"Я И", "Я и", "я и"}) {
+        current = t.letterCase(current, true);
+        check(current, next);
+    }
+    check(t.letterCase("A", true), "a");
+    check(t.letterCase("A B", false), "a b");
     return failures != 0;
 }

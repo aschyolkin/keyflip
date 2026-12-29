@@ -184,6 +184,7 @@ struct Access::Impl {
     bool qt = false;
     bool singleLine = false;
     quint64 generation = 0;
+    std::function<void()> focusChanged;
 
     // Qt exposes UTF-16 offsets. Other bridges use Unicode code points.
     int units(const QString &value) const
@@ -208,8 +209,10 @@ struct Access::Impl {
     static void onFocus(AtspiEvent *event, void *data)
     {
         auto &self = *static_cast<Impl *>(data);
-        if (!event->detail1 || event->source != self.hint.get())
+        if (!event->detail1 || event->source != self.hint.get()) {
             ++self.generation;
+            self.focusChanged();
+        }
         if (event->detail1)
             self.hint = retain(event->source);
         else if (self.hint.get() == event->source)
@@ -229,8 +232,9 @@ struct Access::Impl {
     }
 };
 
-Access::Access() : d(std::make_unique<Impl>())
+Access::Access(std::function<void()> focusChanged) : d(std::make_unique<Impl>())
 {
+    d->focusChanged = std::move(focusChanged);
     if (d->init != 0 && d->init != 1)
         return;
     if (d->init == 0)

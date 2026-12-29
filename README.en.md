@@ -47,7 +47,7 @@ To fix a word in the middle of a sentence, select it and press `Ctrl+Pause`. Use
 - [XNeur](https://packages.debian.org/bookworm/xneur) supports automatic switching and manual hotkeys for the last word and selected text. KeyFlip focuses on manual KDE shortcuts, case cycling, direct edits in the zsh line editor and the document API in VS Code and Cursor.
 - [xkb-switch](https://github.com/sergei-mironov/xkb-switch) controls the active X keyboard layout from the command line. KeyFlip also converts existing text by physical key position.
 
-KeyFlip remembers one pair of word variants for repeated presses. In regular fields the pair is valid for up to one minute when the text and position match. Clipboard-only X11 fields have limited identity information. Navigation keys and clicks invalidate the cached pair, but programmatic changes within a window can go undetected.
+KeyFlip remembers one pair of word variants for repeated presses. In regular fields the pair is valid for up to one minute when the text and position match. A text change reported through AT-SPI invalidates the pair even if the new word matches the previous result. Clipboard-only X11 fields have limited identity information. Navigation keys and clicks invalidate the cached pair, but programmatic changes within a window can go undetected.
 
 ## Installation
 
@@ -73,7 +73,7 @@ sudo apt install git build-essential cmake ninja-build pkg-config qt6-base-dev q
     libxkbcommon-dev libx11-dev libxres-dev libxtst-dev libxi-dev libxcb1-dev xkb-data hunspell-ru
 ```
 
-Shell command-line editing requires zsh. The editor extensions require Python 3 and the corresponding `code` or `cursor` command on your PATH.
+Direct ZLE editing requires zsh. Bash and SSH have a separate [Konsole mode](#konsole). The editor extensions require Python 3 and the corresponding `code` or `cursor` command on your PATH.
 
 ### 2. Install for the current user
 
@@ -114,6 +114,7 @@ Integration tests ran in isolated X11 sessions under Xvfb on Ubuntu 24.04 with Q
 | Qt 5 QLineEdit | All four actions, undo after selection collapse, exclusions, trailing spaces, emoji before the word, password field skipped | AT-SPI |
 | Kate 23.08.5 | Word, selection and case in a document | X11 |
 | Konsole 23.08.5, zsh 5.9 | Command line, 10 consecutive Pause presses, terminal started before KeyFlip | `--zsh` |
+| Konsole 23.08.5, Bash, tmux and OpenSSH | Word correction, repeat and case changes. SSH was tested with a local test server running Bash. Docker and kubectl were simulated only | X11, AT-SPI, Konsole mode |
 | Konsole 23.08.5, Codex 0.180.0, OpenCode 2.6.6, Claude Code 2.1.334 | Prompt word, repeated press, layout and case changes | AT-SPI, D-Bus |
 | Google Chrome 159 | The three default shortcuts in HTML input, textarea and contenteditable on a test page. Password input stayed unchanged | X11 |
 | LibreOffice Writer 24.2.7 | Plain document text, reverse conversion, case, Ctrl+Pause without a selection | X11 |
@@ -135,7 +136,7 @@ Right-click the tray icon for settings. Left-click for pause, exclusions, diagno
 [Text handling](docs/text.png) · [Exclusions](docs/exclusions.png) · [Diagnostics](docs/diagnostics.png)
 
 - Assign alternative shortcuts if your keyboard lacks Pause. Save to apply the changes.
-- The default cycle is `hello world` → `HELLO WORLD` → `Hello world` → `Hello World` → `hello world`. Duplicate states are skipped for a single word. Disable “Менять регистр по кругу” to invert each letter individually.
+- The default cycle is `hello world` → `HELLO WORLD` → `Hello world` → `Hello World` → `hello world`. Duplicate forms are skipped, for example `a b` → `A B` → `A b` → `a b`. Disable “Менять регистр по кругу” to invert each letter individually.
 - Layout switching after a correction and reselecting converted text can be disabled independently.
 - Autostart is opt-in. The configuration is in `~/.config/keyfliprc` and the autostart entry is in `~/.config/autostart/keyflip.desktop`. KDE also keeps shortcut registrations in KGlobalAccel.
 
@@ -147,10 +148,23 @@ Right-click the tray icon for settings. Left-click for pause, exclusions, diagno
 - **Double Shift** is optional. Two complete taps within 400 ms trigger a word correction. X11 uses XInput2. Wayland requires the KeyFlip module for Fcitx5 and a client that forwards Shift events.
 - **Fcitx5 fallback** is disabled by default. Install Fcitx5, select it in KDE input method settings, restart the session if required and check that the KeyFlip module is loaded. Enable the fallback in KeyFlip settings. The default mode requires the client to provide surrounding text. Password, sensitive and terminal contexts and active preedit are skipped. The module cannot confirm the edit in the client or restore a selection. Try it on sample text first.
 
+### Konsole
+
+This mode is off by default. Right-click the tray icon, open the Konsole tab, enable visible word correction and save. No server installation is needed. The mode targets Bash, SSH, Docker, kubectl and tmux in Konsole. Local zsh keeps using ZLE. Other terminals and input fields are unaffected.
+
+![Konsole settings](docs/konsole.png)
+
+Type `echo ghbdtn` without pressing Enter and wait for the text to appear. Press `Pause` to fix the word or `Shift+Pause` to change its case. Selections are unsupported. The visible row must include a recognized prompt ending in `$`, `#`, `%` or `❯` followed by a space, and a word of up to 64 characters. Wrapped lines, custom prompts and unsupported characters can prevent correction.
+
+On demand, KeyFlip checks the visible row via AT-SPI, verifies the tab and caret, sends deletions and text without Enter and checks the result. It does not use the clipboard. On X11, one pair of word variants is kept for up to 10 seconds for exact reversal. Focus loss, clicks, Enter and navigation keys reset the pair. On Wayland each press converts the visible word again.
+
+**Do not use this mode for passwords or secrets.** KeyFlip does not assemble hidden input into words. It skips common password prompts and masks. Over SSH, program output can resemble a shell prompt. Disable input broadcasting to other tabs, wait for the result and check the line before pressing Enter. Latency or a context switch could redirect the edit.
+
 ## Troubleshooting
 
 1. Check both keyboard layouts, the tray pause state and global shortcut conflicts in KDE. Try an empty Kate document.
-2. **Konsole and FreeLens.** Open a fresh local zsh tab. To enable the widget once in the current tab, run `source "$HOME/.local/share/keyflip/keyflip.zsh"`. For a system installation use `/usr/share/keyflip/keyflip.zsh`. KeyFlip edits the active ZLE command buffer. The mark and cursor define a ZLE selection. The mouse generally selects terminal output. Use one Konsole window per process. Global shortcuts cannot edit remote SSH or pod shells.
+2. **Konsole and FreeLens.** Open a fresh local zsh tab. To enable the widget once in the current tab, run `source "$HOME/.local/share/keyflip/keyflip.zsh"`. For a system installation use `/usr/share/keyflip/keyflip.zsh`. KeyFlip edits the active ZLE command buffer. The mark and cursor define a ZLE selection. The mouse generally selects terminal output. Use one Konsole window per process. For SSH in Konsole see [Konsole mode](#konsole).
+   - If zsh reports a layout switch failure, the corrected text stays on the command line. Check the KDE layout before you continue typing.
    - **Codex, OpenCode and Claude Code in Konsole.** Place the caret after a word on the row containing the client prompt. Use `Pause` to fix the layout or `Shift+Pause` to change case. No zsh widget is required. Disable Konsole's Copy Input to other tabs to avoid sending edits to them too.
    - KeyFlip checks the foreground process and visible line, sends backspaces and a bracketed paste via Konsole D-Bus, then checks the result via AT-SPI. Wait for the edit to finish before typing. Words can contain up to 256 printable ASCII or Russian characters. Rows without a visible prompt, including wrapped continuations, and mouse selections are unsupported.
 3. **VS Code and Cursor.** Check that `keyflip-local.keyflip` is enabled. Reserve `Alt+Pause`, `Ctrl+Alt+Pause`, `Shift+Alt+Pause` and `Alt+Insert` for communication with the extension. These internal bindings remain available in the editor even when the tray app is paused. Use a single caret in a file. Find and chat support depends on focus and field type. Update the extension to 0.4.0 and reload the editor window for the new commands.
@@ -164,7 +178,7 @@ The X11 fallback may select and copy text, simulate typing or paste the result. 
 
 KeyFlip tries to restore plain text, HTML and RTF on the clipboard. Unknown formats, images, files or content over 4 MiB may cancel a fallback operation. Copied fragments can remain in Klipper history. **Avoid using these shortcuts on passwords or secrets.** Fields marked as protected through AT-SPI are skipped. Without that information, KeyFlip cannot reliably identify sensitive fields.
 
-KeyFlip needs no access to `/dev/input` or `/dev/uinput`. Double Shift detection and invalidating clipboard-only repeats on X11 use key and mouse events. Keys are not logged.
+KeyFlip needs no access to `/dev/input` or `/dev/uinput`. Double Shift detection and invalidating repeats on X11, including in Konsole, use key and mouse events. Keys are not logged.
 
 ### Fcitx5 text safety
 
@@ -209,7 +223,7 @@ PATH="$PWD/build:$PATH" zsh -fic 'source tests/zsh.zsh' </dev/null
 tests/run-x11.sh build
 tests/run-x11.sh build tray dark
 tests/run-x11.sh build tray light
-for suite in kickoff kickoff-no-atspi kate konsole konsole-late konsole-clients chrome writer other clipboard vscode cursor freelens; do
+for suite in kickoff kickoff-no-atspi kate konsole konsole-late konsole-clients konsole-shell chrome writer other clipboard vscode cursor freelens; do
     tests/run-x11.sh build "$suite" || break
 done
 ```

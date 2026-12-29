@@ -24,8 +24,8 @@ public:
 public Q_SLOTS:
     void Field(const QString &action)
     {
-        if (action == "word" || action == "selection" || action == "case" || action == "translit")
-            handle(parseCommand(action));
+        if (const auto command = parseCommand(action))
+            handle(*command);
     }
 };
 
@@ -53,8 +53,11 @@ QString runCommand(Command command, const Options &options, const Transform &tra
             return {};
         }
     }
-    const int terminal = status == Access::Status::Terminal ? access.terminalPid()
-        : status == Access::Status::Unavailable ? konsole : -1;
+    int terminal = -1;
+    if (status == Access::Status::Terminal)
+        terminal = access.terminalPid();
+    else if (status == Access::Status::Unavailable)
+        terminal = konsole;
     if (terminal > 0) {
         const auto focused = [&] {
             return status == Access::Status::Terminal ? access.stillFocused()
@@ -110,7 +113,7 @@ QString runCommand(Command command, const Options &options, const Transform &tra
     }
     const auto key = access.repeatKey();
     Change change;
-    const auto layout = desktop.current();
+    const auto selectionLayout = command == Command::Selection ? desktop.current() : Language::Unknown;
     if (selectionOnly(command) && !key.isEmpty() && saved.key == key && saved.result == input)
         change = {saved.original, saved.layout};
     else if (command == Command::Translit)
@@ -120,7 +123,7 @@ QString runCommand(Command command, const Options &options, const Transform &tra
     else if (!hasSelection)
         change = desktop.repeat.next(transform, key, input, desktop.current(), options.punctuation);
     else
-        change = transform.layout(input, layout);
+        change = transform.layout(input, selectionLayout);
     saved = {};
     if (change.text == input)
         return {};
@@ -131,7 +134,7 @@ QString runCommand(Command command, const Options &options, const Transform &tra
         return "Не удалось подтвердить замену. Проверьте текст в приложении.";
     if (selectionOnly(command) && options.undoSelection && !resultKey.isEmpty()
         && input.size() <= 4096 && change.text.size() <= 4096) {
-        saved = {resultKey, input, change.text, command == Command::Selection ? layout : Language::Unknown, command};
+        saved = {resultKey, input, change.text, selectionLayout, command};
         desktop.watchNavigation(true);
     }
     if (command == Command::Word)
@@ -184,17 +187,24 @@ int main(int argc, char **argv)
     }
     Ui ui;
     Desktop desktop;
-    Access access;
+    Access access([&] {
+        if (desktop.repeat.terminal())
+            desktop.repeat.clear();
+    });
     Transform transform;
     InputBridge inputBridge(desktop);
     ShiftMonitor shift;
     QTimer watch, expiry;
+    const auto needsEditWatch = [&] {
+        return !desktop.selection.key.isEmpty() || desktop.repeat.matchesContext(access.repeatKey());
+    };
     watch.setSingleShot(true);
     QObject::connect(&watch, &QTimer::timeout, &desktop, [&] {
-        if (!desktop.selection.key.isEmpty())
+        if (needsEditWatch())
             access.watchEdit(true);
     });
     expiry.setSingleShot(true);
+    expiry.setTimerType(Qt::PreciseTimer);
     QObject::connect(&expiry, &QTimer::timeout, &desktop, [&] {
         desktop.forget();
         access.watchEdit(false);
@@ -234,12 +244,11 @@ int main(int argc, char **argv)
         return true;
     };
     ui.diagnostics = [&] {
-        const bool x11 = app.platformName() == "xcb" && qEnvironmentVariable("XDG_SESSION_TYPE") != "wayland";
         const auto layout = desktop.current();
         return QStringLiteral("KeyFlip %1  ·  Qt %2  ·  %3\nГорячие клавиши KDE: %4\n"
             "Раскладка: %5\nAT-SPI: %6\nFcitx5: %7\nРезерв Fcitx5 в настройках: %8")
             .arg(QCoreApplication::applicationVersion(), QString::fromLatin1(qVersion()),
-                 x11 ? "X11" : "Wayland", enabled ? "включены" : "пауза",
+                 isNativeX11() ? "X11" : "Wayland", enabled ? "включены" : "пауза",
                  layout == Language::US ? "US" : layout == Language::RU ? "RU" : "не определена",
                  access.available() ? "подключён" : "недоступен", inputBridge.status(),
                  ui.options().fcitx ? "включён" : "выключен");
@@ -250,8 +259,14 @@ int main(int argc, char **argv)
         QScopedValueRollback<bool> lock(busy, true);
         startEdit();
         auto error = runCommand(command, ui.options(), transform, access, desktop, inputBridge);
-        if (!desktop.selection.key.isEmpty())
-            watch.start(12); // Drain queued text events from our own AT-SPI replacement.
+        if (desktop.repeat.terminal()) {
+            // An ignored command must not extend the lifetime of a previous word.
+            expiry.start(desktop.repeat.remainingMs());
+            desktop.watchNavigation(true);
+        }
+        // Let AT-SPI dispatch our own queued edit before watching for new input.
+        if (needsEditWatch())
+            watch.start(1);
         access.forgetText();
         if (!error.isEmpty()) {
             qWarning().noquote() << error;
@@ -263,6 +278,8 @@ int main(int argc, char **argv)
         if (!enabled || busy || app.activeWindow() || excluded())
             return;
         QScopedValueRollback<bool> lock(busy, true);
+        if (desktop.repeat.terminal())
+            desktop.repeat.clear();
         startEdit();
         const auto status = access.focus(false);
         if (status == Access::Status::Protected || status == Access::Status::Terminal)
@@ -281,8 +298,8 @@ int main(int argc, char **argv)
         const auto error = desktop.bind(options);
         if (!error.isEmpty())
             return error;
-        const bool x11 = app.platformName() == "xcb" && qEnvironmentVariable("XDG_SESSION_TYPE") != "wayland";
-        if (!shift.enable((options.doubleShift || (options.tracking && options.fcitx)) && x11)) {
+        const bool monitor = options.doubleShift || (options.tracking && options.fcitx);
+        if (!shift.enable(monitor && isNativeX11())) {
             desktop.bind(ui.options());
             return QStringLiteral("Не удалось подключить XInput2 для двойного Shift или сброса слова при клике.");
         }

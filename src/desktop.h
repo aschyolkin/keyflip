@@ -29,5 +29,6 @@ private:
     std::unique_ptr<Impl> d;
     ShiftMonitor navigation;
 };
+bool isNativeX11();
 Language filterLayout();
 bool switchFilterLayout(Language target);

@@ -77,9 +77,14 @@ Layouts layouts(Display *display)
 }
 }
 
+bool isNativeX11()
+{
+    // The xcb platform can also run under XWayland.
+    return QGuiApplication::platformName() == "xcb" && qEnvironmentVariable("XDG_SESSION_TYPE") != "wayland";
+}
+
 struct Desktop::Impl {
-    Display *display = QGuiApplication::platformName() == "xcb" &&
-        qEnvironmentVariable("XDG_SESSION_TYPE") != "wayland" ? XOpenDisplay(nullptr) : nullptr;
+    Display *display = isNativeX11() ? XOpenDisplay(nullptr) : nullptr;
     std::array<QAction *, 4> actions{};
     Shortcuts bound{};
     ~Impl() { if (display) XCloseDisplay(display); }
@@ -87,16 +92,16 @@ struct Desktop::Impl {
 
 Desktop::Desktop() : d(std::make_unique<Impl>())
 {
-    const char *names[] = {"word", "selection", "case", "translit"};
     const char *texts[] = {"Исправить слово", "Исправить выделение", "Сменить регистр",
                            "Транслитерировать выделение"};
     for (size_t i = 0; i < d->actions.size(); ++i) {
         auto *action = d->actions[i] = new QAction(QString::fromUtf8(texts[i]), this);
-        action->setObjectName(names[i]);
+        const auto command = static_cast<Command>(i);
+        action->setObjectName(commandName(command));
         action->setAutoRepeat(false);
-        connect(action, &QAction::triggered, this, [this, i] {
+        connect(action, &QAction::triggered, this, [this, command] {
             if (trigger)
-                trigger(static_cast<Command>(i));
+                trigger(command);
         });
     }
 }
@@ -106,8 +111,8 @@ void Desktop::watchNavigation(bool watch)
 {
     if (!d->display)
         return;
-    // A clipboard-only edit has no AT-SPI field identity or absolute cursor.
-    // Discard the pair on navigation, even within the same X window.
+    // Discard the pair on navigation even within the same X window.
+    navigation.shellNavigation = repeat.terminal();
     navigation.moved = [this] { repeat.clear(); selection = {}; };
     if (!navigation.enable(watch))
         repeat.clear();

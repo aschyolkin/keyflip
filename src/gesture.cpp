@@ -12,6 +12,7 @@ struct ShiftMonitor::Impl {
     int opcode = 0;
     int left = 0, right = 0;
     ShiftPair pair;
+    bool controlHeld = false;
     Window firstFocus = 0;
 
     ~Impl() {
@@ -20,7 +21,7 @@ struct ShiftMonitor::Impl {
             XCloseDisplay(display);
     }
     void read(const std::function<void()> &callback, const std::function<void()> &moved,
-              const std::function<void()> &clicked) {
+              const std::function<void()> &clicked, bool shellNavigation) {
         while (XPending(display)) {
             XEvent e;
             XNextEvent(display, &e);
@@ -34,12 +35,18 @@ struct ShiftMonitor::Impl {
             if (type == XI_RawButtonPress && clicked)
                 clicked();
             if (key == 0 || (key != left && key != right)) {
-                if (moved && type != XI_RawKeyRelease) {
+                if (moved) {
                     const KeySym sym = key ? XkbKeycodeToKeysym(display, key, 0, 0) : NoSymbol;
-                    if (!key || (sym >= XK_Home && sym <= XK_Begin) ||
+                    if (shellNavigation && (sym == XK_Control_L || sym == XK_Control_R))
+                        controlHeld = type == XI_RawKeyPress;
+                    // Readline also moves the caret with Ctrl+A/E/B/F.
+                    const bool readline = shellNavigation && controlHeld &&
+                        (sym == XK_a || sym == XK_e || sym == XK_b || sym == XK_f ||
+                         sym == XK_u || sym == XK_k || sym == XK_w || sym == XK_c);
+                    if (type != XI_RawKeyRelease && (readline || !key || (sym >= XK_Home && sym <= XK_Begin) ||
                         (sym >= XK_KP_Home && sym <= XK_KP_Delete) ||
                         sym == XK_Tab || sym == XK_Return || sym == XK_BackSpace ||
-                        sym == XK_Delete || sym == XK_Escape || sym == XK_KP_Enter)
+                        sym == XK_Delete || sym == XK_Escape || sym == XK_KP_Enter))
                         moved();
                 }
                 pair.clear();
@@ -102,7 +109,7 @@ bool ShiftMonitor::enable(bool active)
     XFlush(display);
     p->poll = std::make_unique<QSocketNotifier>(ConnectionNumber(display), QSocketNotifier::Read);
     QObject::connect(p->poll.get(), &QSocketNotifier::activated, p->poll.get(), [this] {
-        d->read(tapped, moved, clicked);
+        d->read(tapped, moved, clicked, shellNavigation);
     });
     d = std::move(p);
     return true;

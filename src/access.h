@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <functional>
 #include <memory>
 #include <utility>
 
@@ -8,7 +9,7 @@ class Access {
 public:
     enum class Status { Unavailable, Protected, ReadOnly, Editable, Terminal };
 
-    Access();
+    explicit Access(std::function<void()> focusChanged);
     ~Access();
 
     // Pin one target for the entire operation, including any asynchronous paste.

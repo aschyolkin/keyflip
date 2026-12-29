@@ -45,3 +45,33 @@ _keyflip_apply translit keep collapse us undo || exit 1
 _keyflip_apply translit keep collapse us undo || exit 1
 [[ $BUFFER == 'echo Щука' && $CURSOR == 9 ]] || exit 1
 print 'ZLE selection undo and transliteration OK'
+
+# Exercise both --switch and the repeat's --layout without touching the desktop.
+export XDG_SESSION_TYPE=wayland DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null
+zle() {
+    if [[ $1 == -M ]]; then message=$2; fi
+}
+BUFFER='echo HE.ю  tail'
+CURSOR=11 MARK=0 REGION_ACTIVE=0
+for expected in 'echo РУю.  tail' 'echo HE.ю  tail'; do
+    LBUFFER=${BUFFER[1,CURSOR]}
+    message=''
+    _keyflip_receive 0 <<< 'word switch select us'
+    [[ $BUFFER == "$expected" && $CURSOR == 11 && $message == *'не удалось сменить раскладку'* ]] || exit 1
+    _keyflip_check_repeat
+done
+BUFFER=$'echo Ghbdtn\n\n'
+MARK=5 CURSOR=${#BUFFER} REGION_ACTIVE=1
+for expected in $'echo Привет\n\n' $'echo Ghbdtn\n\n'; do
+    message=''
+    _keyflip_receive 0 <<< 'selection switch collapse us undo'
+    [[ $BUFFER == "$expected" && $CURSOR == ${#expected} && $MARK == 5 && $REGION_ACTIVE == 0 ]] || exit 1
+    [[ $message == *'не удалось сменить раскладку'* ]] || exit 1
+    _keyflip_check_repeat
+done
+# The filter rejects NUL even when switching was requested.
+BUFFER=$'echo Ghbdtn\0'
+MARK=5 CURSOR=${#BUFFER} REGION_ACTIVE=1
+_keyflip_apply selection switch collapse us undo && exit 1
+[[ $? == 1 && $BUFFER == $'echo Ghbdtn\0' && $REGION_ACTIVE == 1 ]] || exit 1
+print 'ZLE layout and filter errors OK'
