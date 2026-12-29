@@ -75,16 +75,23 @@ case $2 in
     konsole-clients)
         # Local stand-ins expose the same process names and raw tty, without
         # any real account, network access or dependence on client versions.
-        for name in codex opencode claude other; do
+        for name in codex openclaude opencode claude other node; do
             case $name in
                 codex|other) marker='› ' ;;
                 opencode) marker='     ┃  ' ;;
-                claude) marker=$'❯\u00a0' ;;
+                claude|openclaude|node) marker=$'❯\u00a0' ;;
             esac
-            cp /usr/bin/python3 "$HOME/$name"
+            client="$HOME/$name"
+            script="$PWD/tests/konsole-client.py"
+            if [[ $name == openclaude ]]; then
+                client="$HOME/node"
+                script="$HOME/node_modules/@twigpine/openclaude/bin/openclaude"
+                install -Dm644 tests/konsole-client.py "$script"
+            fi
+            cp /usr/bin/python3 "$client"
             : > "$HOME/received"
             : > "$HOME/ready"
-            konsole --separate -e "$HOME/$name" "$PWD/tests/konsole-client.py" "$marker" &
+            konsole --separate -e "$client" "$script" "$marker" &
             pid=$!
             sleep 1
             xdotool windowfocus "$(xdotool search --pid "$pid" --onlyvisible --name . | head -1)"
@@ -98,7 +105,7 @@ case $2 in
             xdotool key ctrl+Pause
             sleep 0.3
             [[ ! -s $HOME/received ]]
-            if [[ $name == other ]]; then
+            if [[ $name == other || $name == node ]]; then
                 xdotool key Pause
                 sleep 0.5
                 [[ ! -s $HOME/received ]]
@@ -111,6 +118,11 @@ case $2 in
                     [[ $(cat "$HOME/ready") == "$n" ]]
                     [[ $("$build/test-field" --group) == $((n == 1)) ]]
                 done
+            fi
+            if [[ $name == codex || $name == openclaude ]]; then
+                /usr/bin/python3 tests/konsole-selection.py "$name"
+                [[ $("$build/test-field" --group) == 1 ]]
+                "$build/keyflip" --layout us
             fi
             echo "OK Konsole $name"
             kill "$pid"

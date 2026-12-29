@@ -27,7 +27,8 @@ jobs:
             libkf5config-dev libkf5globalaccel-dev libkf5globalaccel-bin \
             libatspi2.0-dev at-spi2-core libglib2.0-dev libglib2.0-bin dbus-daemon \
             libxkbcommon-dev libx11-dev libxres-dev libxtst-dev libxi-dev libxcb1-dev \
-            xkb-data x11-xkb-utils xvfb xauth xdotool fonts-dejavu-core hunspell-ru python3-tk zsh konsole
+            xkb-data x11-xkb-utils xvfb xauth xdotool fonts-dejavu-core hunspell-ru python3-tk zsh konsole \
+            python3-gi gir1.2-atspi-2.0
       - name: Build with Qt 5
         run: |
           cmake -S . -B build -G Ninja -DKEYFLIP_QT_MAJOR=5 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -38,5 +39,7 @@ jobs:
         run: tests/run-x11.sh build
       - name: Check Tk fields under Xvfb
         run: tests/run-x11.sh build other
+      - name: Check Konsole client prompts and selections under Xvfb
+        run: tests/run-x11.sh build konsole-clients
       - name: Check Konsole shell fallback and password prompts under Xvfb
         run: tests/run-x11.sh build konsole-shell

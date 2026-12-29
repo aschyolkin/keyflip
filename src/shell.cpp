@@ -1,6 +1,7 @@
 #include "shell.h"
 #include "desktop.h"
 #include "access.h"
+#include "xedit.h"
 
 #include <QDBusInterface>
 #include <QDBusConnectionInterface>
@@ -22,6 +23,8 @@
 #include <unistd.h>
 
 namespace {
+const auto codexMarker = QStringLiteral("› ");
+
 // Konsole may share a process between windows. Never guess which window is active.
 struct Session {
     QString service, path;
@@ -96,9 +99,20 @@ QString clientMarker(int pid)
         return {};
     const auto name = comm.readLine().trimmed();
     if (name == "codex" && exe.endsWith("/codex"))
-        return QStringLiteral("› ");
+        return codexMarker;
     if (name == "opencode" && exe.endsWith("/opencode"))
         return QStringLiteral("┃  ");
+    // Konsole reports the Node launcher (the foreground process group
+    // leader), even while its OpenClaude child owns the raw terminal.
+    if (exe.endsWith("/node")) {
+        QFile cmdline(proc + "/cmdline");
+        if (!cmdline.open(QIODevice::ReadOnly))
+            return {};
+        const auto launcher = cmdline.read(4096).split('\0').value(1);
+        if (launcher.startsWith('/') && QFileInfo(QFile::decodeName(launcher)).canonicalFilePath()
+                .endsWith("/@twigpine/openclaude/bin/openclaude"))
+            return QStringLiteral("❯\u00a0");
+    }
     if (name == "claude" && (exe.endsWith("/claude") || exe.contains("/claude/versions/")))
         return QStringLiteral("❯\u00a0");
     return {};
@@ -189,7 +203,8 @@ QString sendToKonsole(int terminal, const std::function<bool()> &focused, Comman
             return "KeyFlip не поддерживает активную программу в Konsole.";
         }
     }
-    if (selectionOnly(command))
+    const bool selected = command == Command::Selection && !shell;
+    if (selectionOnly(command) && !selected)
         return "В строке запроса используйте исправление слова без выделения.";
     if (access.terminalPid() != terminal)
         access.focus(true, terminal);
@@ -197,8 +212,14 @@ QString sendToKonsole(int terminal, const std::function<bool()> &focused, Comman
     if (access.terminalPid() != terminal)
         return unavailable;
     const int columns = clientColumns(pid);
-    const auto prefix = access.terminalPrefix(columns);
-    const auto &line = prefix.second;
+    auto prefix = access.terminalPrefix(columns, selected);
+    // In alternate-screen mode Codex handles the drag itself. It publishes
+    // PRIMARY and moves the caret to the active end of its own selection.
+    const bool native = selected && marker == codexMarker && prefix.caret < 0;
+    if (native)
+        prefix = access.terminalPrefix(columns);
+    const auto &line = prefix.line;
+    int trailing = 0;
     QString word;
     if (shell) {
         word = Transform::terminalWord(line);
@@ -206,47 +227,75 @@ QString sendToKonsole(int terminal, const std::function<bool()> &focused, Comman
         int start = 0;
         while (start < line.size() && line.at(start) == ' ')
             ++start;
+        const auto hint = marker == codexMarker
+            ? QStringLiteral("В Codex выделите текст слева направо после ›. Если не помогло, выделите с Shift.")
+            : QStringLiteral("Выделите текст после приглашения на одной строке слева от курсора.");
+        if (selected && (prefix.caret < 0 || (!native && prefix.selectionStart < start + marker.size() - 1)))
+            return hint;
         if (!line.mid(start).startsWith(marker))
             return unavailable;
-        word = Transform::lastWord(line.mid(start + marker.size()));
+        if (selected) {
+            // Codex may traverse or erase an entire attachment in a single keystroke.
+            if (marker == codexMarker && (line.contains("[Pasted Content") || line.contains("[Image #")))
+                return "В Codex не исправляйте выделение в строке с изображением или свёрнутой вставкой.";
+            const int inputStart = start + marker.size();
+            if (native) {
+                word = desktop.takeTerminalSelection(pid);
+                if (word.isEmpty() || !line.mid(inputStart).endsWith(word))
+                    return hint;
+            } else {
+                const int begin = qMax(inputStart, prefix.selectionStart);
+                trailing = line.size() - prefix.selectionEnd;
+                word = line.mid(begin, prefix.selectionEnd - begin);
+            }
+        } else {
+            word = Transform::lastWord(line.mid(start + marker.size()));
+        }
     }
     if (word.isEmpty())
         return {};
-    // One DEL per cell. Reject control codes, combining marks and wide glyphs.
-    if (word.size() > 256)
+    // Each DEL or arrow must advance exactly one cell in the client.
+    if (word.size() + trailing > 256)
         return unavailable;
-    for (QChar c : word)
+    const auto span = line.right(word.size() + trailing);
+    for (QChar c : span)
         if (!(c >= ' ' && c <= '~') && !(c >= u'А' && c <= u'я') && c != u'Ё' && c != u'ё'
-            && !(shell && c == u'№'))
+            && !((shell || selected) && c == u'№'))
             return unavailable;
     auto key = QStringLiteral("konsole:%1:%2:%3:%4")
-        .arg(pid).arg(session.path).arg(prefix.first).arg(line.size());
+        .arg(pid).arg(session.path).arg(prefix.caret).arg(line.size());
     if (shell)
         key += QStringLiteral(":%1:%2").arg(terminal).arg(qHash(line.left(line.size() - word.size())));
-    const auto change = command == Command::LetterCase
-        ? Change{Transform::letterCase(word, options.cycle)}
-        : desktop.repeat.next(transform, key, word, desktop.current(), options.punctuation);
+    Change change;
+    if (selected)
+        change = transform.layout(word, desktop.current());
+    else if (command == Command::LetterCase)
+        change.text = Transform::letterCase(word, options.cycle);
+    else
+        change = desktop.repeat.next(transform, key, word, desktop.current(), options.punctuation);
     if (change.text == word)
         return {};
 
     QDBusInterface tab(session.service, session.path, "org.kde.konsole.Session");
     if (!tab.isValid() || !active() || clientColumns(pid) != columns ||
-        (shell && !terminalClient(pid)) || access.terminalPrefix(columns) != prefix)
+        (shell ? !terminalClient(pid) : clientMarker(pid) != marker) || (native && x11PrimaryPid() != pid) ||
+        access.terminalPrefix(columns, selected && !native) != prefix)
         return unavailable;
-    // A single message to the pinned tab, without Enter or the system clipboard.
-    // Shell line editors may not have enabled bracketed paste.
-    const auto keys = QString(word.size(), QChar(0x7f)) +
-        (shell ? change.text : "\x1b[200~" + change.text + "\x1b[201~");
+    // Codex replaces its own selection on paste. Sending DEL as well would
+    // erase adjacent text. A Konsole selection only highlights screen cells.
+    const auto paste = shell ? change.text : "\x1b[200~" + change.text + "\x1b[201~";
+    const auto keys = native ? paste : QStringLiteral("\x1b[D").repeated(trailing) +
+        QString(word.size(), QChar(0x7f)) + paste + QStringLiteral("\x1b[C").repeated(trailing);
     QDBusReply<void> sent = tab.call("sendText", keys);
     // A read-only tab can acknowledge sendText without changing the draft.
     // Wait for the client's redraw before switching layouts or handling repeats.
-    const auto expected = line.left(line.size() - word.size()) + change.text;
+    const auto expected = line.left(line.size() - word.size() - trailing) + change.text + line.right(trailing);
     QElapsedTimer timer;
     timer.start();
     while (sent.isValid() && timer.elapsed() < (shell ? 1200 : 450)) {
         QThread::msleep(15);
         const auto result = access.terminalPrefix(columns);
-        if (result.first != prefix.first || result.second != expected)
+        if (result.caret != prefix.caret || result.line != expected)
             continue;
         if (shell && (!active() || !access.stillFocused()))
             return unavailable;

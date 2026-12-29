@@ -2,6 +2,12 @@
 
 [К руководству](README.md) · [English](CHANGELOG.en.md)
 
+## [0.5.1](https://github.com/aschyolkin/keyflip/releases/tag/v0.5.1)
+
+- В Konsole сочетание `Ctrl+Pause` исправляет выделение на строке запроса. Если мышью управляет сам Codex, в X11 KeyFlip сверяет его свежее выделение с текстом перед курсором. Можно протянуть мышь чуть дальше конца текста.
+- В OpenClaude, установленном из пакета `@twigpine/openclaude`, работают `Pause` для слова и `Ctrl+Pause` для выделения.
+- Перед публикацией пакетов GitHub Actions проверяет оба способа выделения в Konsole и пропуск обычного процесса Node.js.
+
 ## [0.5.0](https://github.com/aschyolkin/keyflip/releases/tag/v0.5.0)
 
 - В настройках Konsole появился отдельный режим для Bash, SSH, Docker, kubectl и tmux. По умолчанию он выключен. Для исправления слова KeyFlip проверяет видимую строку по горячей клавише.

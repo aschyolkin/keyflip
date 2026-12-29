@@ -10,6 +10,8 @@ public:
     QString bind(const Options &options);
     void release();
     int focusedKonsole() const;
+    QString takeTerminalSelection(int pid);
+    void forgetTerminalSelection();
     QString focusedProgram() const;
     Language current() const;
     QList<int> typingGroups() const;

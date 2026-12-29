@@ -1,4 +1,8 @@
 #include "desktop.h"
+#include "xedit.h"
+#include <QClipboard>
+#include <QTimer>
+#include <QFile>
 
 #include <KGlobalAccel>
 #include <QAction>
@@ -87,11 +91,35 @@ struct Desktop::Impl {
     Display *display = isNativeX11() ? XOpenDisplay(nullptr) : nullptr;
     std::array<QAction *, 4> actions{};
     Shortcuts bound{};
+    ShiftMonitor selectionWatch;
+    QTimer selectionExpiry;
+    int primaryPid = -1;
     ~Impl() { if (display) XCloseDisplay(display); }
 };
 
 Desktop::Desktop() : d(std::make_unique<Impl>())
 {
+    if (d->display) {
+        d->selectionExpiry.setSingleShot(true);
+        connect(&d->selectionExpiry, &QTimer::timeout, this, &Desktop::forgetTerminalSelection);
+        d->selectionWatch.moved = [this] { d->primaryPid = -1; };
+        // Track ownership only. Read PRIMARY on demand after checking the foreground client.
+        connect(QApplication::clipboard(), &QClipboard::selectionChanged, this, [this] {
+            forgetTerminalSelection();
+            const auto &shortcut = d->bound[static_cast<size_t>(Command::Selection)];
+            if (shortcut.isEmpty() || focusedKonsole() <= 0)
+                return;
+            const int pid = x11PrimaryPid();
+            if (pid <= 0 || !QFile::symLinkTarget("/proc/" + QString::number(pid) + "/exe").endsWith("/codex"))
+                return;
+            // A printable custom shortcut must not invalidate itself.
+            d->selectionWatch.cancelOnTyping = shortcut.toString().endsWith("Pause");
+            if (d->selectionWatch.enable(true)) {
+                d->primaryPid = pid;
+                d->selectionExpiry.start(10000);
+            }
+        });
+    }
     const char *texts[] = {"Исправить слово", "Исправить выделение", "Сменить регистр",
                            "Транслитерировать выделение"};
     for (size_t i = 0; i < d->actions.size(); ++i) {
@@ -107,6 +135,22 @@ Desktop::Desktop() : d(std::make_unique<Impl>())
 }
 Desktop::~Desktop() = default;
 
+void Desktop::forgetTerminalSelection()
+{
+    d->primaryPid = -1;
+    d->selectionExpiry.stop();
+    d->selectionWatch.enable(false);
+}
+
+QString Desktop::takeTerminalSelection(int pid)
+{
+    const bool fresh = d->primaryPid == pid && d->selectionExpiry.isActive();
+    forgetTerminalSelection();
+    if (!fresh || x11PrimaryPid() != pid)
+        return {};
+    return QApplication::clipboard()->text(QClipboard::Selection);
+}
+
 void Desktop::watchNavigation(bool watch)
 {
     if (!d->display)
@@ -120,6 +164,7 @@ void Desktop::watchNavigation(bool watch)
 
 void Desktop::release()
 {
+    forgetTerminalSelection();
     for (auto *action : d->actions)
         if (KGlobalAccel::self()->hasShortcut(action))
             KGlobalAccel::self()->removeAllShortcuts(action);

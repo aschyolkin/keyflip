@@ -2,6 +2,12 @@
 
 [User guide](README.en.md) · [Русский](CHANGELOG.md)
 
+## [0.5.1](https://github.com/aschyolkin/keyflip/releases/tag/v0.5.1)
+
+- In Konsole, `Ctrl+Pause` corrects selected text on the prompt row. When Codex handles the mouse itself on X11, KeyFlip checks its recent selection against the text before the caret. Dragging slightly past the end of the text also works.
+- OpenClaude installed from `@twigpine/openclaude` supports `Pause` for words and `Ctrl+Pause` for selections.
+- Before publishing packages, GitHub Actions checks both selection paths in Konsole and verifies that KeyFlip skips an unrelated Node.js process.
+
 ## [0.5.0](https://github.com/aschyolkin/keyflip/releases/tag/v0.5.0)
 
 - The new Konsole option checks the visible word on demand for Bash, SSH, Docker, kubectl and tmux. It is off by default.

@@ -391,6 +391,19 @@ private:
 } // namespace
 
 // Let the host application resolve which editor or terminal has focus.
+int x11PrimaryPid()
+{
+    if (!isNativeX11())
+        return -1;
+    Target t;
+    int major = 0, minor = 0;
+    if (!t.display || !XResQueryVersion(t.display, &major, &minor) ||
+        major < 1 || (major == 1 && minor < 2))
+        return -1;
+    const auto owner = XGetSelectionOwner(t.display, XA_PRIMARY);
+    return owner ? t.clientPid(owner) : -1;
+}
+
 std::optional<QString> dispatchIntegrated(Desktop &desktop, Command command, const Options &options)
 {
     if (!isNativeX11())

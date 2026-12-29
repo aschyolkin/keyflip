@@ -188,6 +188,7 @@ int main(int argc, char **argv)
     Ui ui;
     Desktop desktop;
     Access access([&] {
+        desktop.forgetTerminalSelection();
         if (desktop.repeat.terminal())
             desktop.repeat.clear();
     });
@@ -259,6 +260,7 @@ int main(int argc, char **argv)
         QScopedValueRollback<bool> lock(busy, true);
         startEdit();
         auto error = runCommand(command, ui.options(), transform, access, desktop, inputBridge);
+        desktop.forgetTerminalSelection();
         if (desktop.repeat.terminal()) {
             // An ignored command must not extend the lifetime of a previous word.
             expiry.start(desktop.repeat.remainingMs());

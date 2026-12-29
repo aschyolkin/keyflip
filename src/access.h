@@ -3,7 +3,6 @@
 #include <QString>
 #include <functional>
 #include <memory>
-#include <utility>
 
 class Access {
 public:
@@ -15,7 +14,13 @@ public:
     // Pin one target for the entire operation, including any asynchronous paste.
     Status focus(bool search = true, int konsolePid = 0);
     int terminalPid() const;
-    std::pair<int, QString> terminalPrefix(int columns);
+    struct TerminalPrefix {
+        int caret = -1;
+        QString line;
+        int selectionStart = -1, selectionEnd = -1; // Half-open, relative to line.
+        bool operator==(const TerminalPrefix &) const = default;
+    };
+    TerminalPrefix terminalPrefix(int columns, bool withSelection = false);
     bool stillFocused();
     bool canReplace() const;
     QString repeatKey() const;

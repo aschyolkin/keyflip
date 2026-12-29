@@ -504,12 +504,12 @@ int Access::terminalPid() const
 
 // Konsole uses screen-cell offsets and may include the end cell in get_text.
 // Read only the cursor row. Never guess a character offset for a partial row.
-std::pair<int, QString> Access::terminalPrefix(int columns)
+Access::TerminalPrefix Access::terminalPrefix(int columns, bool withSelection)
 {
     if (d->status != Status::Terminal || columns <= 0 || !stillFocused())
         return {};
     Object<AtspiText> text(atspi_accessible_get_text_iface(d->target.get()));
-    if (!text || query(text.get(), atspi_text_get_n_selections) != 0)
+    if (!text || query(text.get(), atspi_text_get_n_selections) != int(withSelection))
         return {};
     const int caret = query(text.get(), atspi_text_get_caret_offset);
     const int column = caret % columns;
@@ -524,11 +524,31 @@ std::pair<int, QString> Access::terminalPrefix(int columns)
     const auto first = read(start + 1);
     if (first.size() != 1 && first.size() != 2)
         return {};
-    const auto line = read(caret - (first.size() == 2 ? 1 : 0));
+    const bool inclusive = first.size() == 2;
+    const auto line = read(caret - int(inclusive));
     if (line.size() != column || !line.startsWith(first) || line.contains('\n')
         || query(text.get(), atspi_text_get_caret_offset) != caret)
         return {};
-    return {caret, line};
+    if (!withSelection)
+        return {caret, line};
+
+    // Konsole 23.08 reports the last selected cell, just as in get_text.
+    const auto range = selection(text.get());
+    if (range.start < start || range.start >= caret || range.end - start > columns - int(inclusive))
+        return {};
+    int end = range.end + int(inclusive);
+    if (end > caret) {
+        // A drag past the last glyph can select all the padding to the right.
+        auto extended = read(range.end);
+        if (extended.endsWith('\n'))
+            extended.chop(1);
+        if (!extended.startsWith(line) || !extended.mid(column).trimmed().isEmpty())
+            return {};
+        end = caret;
+    }
+    if (end <= range.start)
+        return {};
+    return {caret, line, range.start - start, end - start};
 }
 
 void Access::forgetText()

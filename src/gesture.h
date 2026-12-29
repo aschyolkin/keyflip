@@ -49,6 +49,7 @@ public:
     std::function<void()> moved;
     std::function<void()> clicked;
     bool shellNavigation = false;
+    bool cancelOnTyping = false;
 private:
     struct Impl;
     std::unique_ptr<Impl> d;

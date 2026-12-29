@@ -21,7 +21,7 @@ struct ShiftMonitor::Impl {
             XCloseDisplay(display);
     }
     void read(const std::function<void()> &callback, const std::function<void()> &moved,
-              const std::function<void()> &clicked, bool shellNavigation) {
+              const std::function<void()> &clicked, bool shellNavigation, bool cancelOnTyping) {
         while (XPending(display)) {
             XEvent e;
             XNextEvent(display, &e);
@@ -43,7 +43,8 @@ struct ShiftMonitor::Impl {
                     const bool readline = shellNavigation && controlHeld &&
                         (sym == XK_a || sym == XK_e || sym == XK_b || sym == XK_f ||
                          sym == XK_u || sym == XK_k || sym == XK_w || sym == XK_c);
-                    if (type != XI_RawKeyRelease && (readline || !key || (sym >= XK_Home && sym <= XK_Begin) ||
+                    const bool typed = cancelOnTyping && sym >= XK_space && sym <= XK_asciitilde;
+                    if (type != XI_RawKeyRelease && (typed || readline || !key || (sym >= XK_Home && sym <= XK_Begin) ||
                         (sym >= XK_KP_Home && sym <= XK_KP_Delete) ||
                         sym == XK_Tab || sym == XK_Return || sym == XK_BackSpace ||
                         sym == XK_Delete || sym == XK_Escape || sym == XK_KP_Enter))
@@ -109,7 +110,7 @@ bool ShiftMonitor::enable(bool active)
     XFlush(display);
     p->poll = std::make_unique<QSocketNotifier>(ConnectionNumber(display), QSocketNotifier::Read);
     QObject::connect(p->poll.get(), &QSocketNotifier::activated, p->poll.get(), [this] {
-        d->read(tapped, moved, clicked, shellNavigation);
+        d->read(tapped, moved, clicked, shellNavigation, cancelOnTyping);
     });
     d = std::move(p);
     return true;
