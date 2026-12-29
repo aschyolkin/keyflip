@@ -6,6 +6,8 @@ if [[ ${KEYFLIP_TEST:-} != isolated || ! $DISPLAY =~ ^:[1-9][0-9]+$ ]]; then
     exit 2
 fi
 setxkbmap -layout us,ru -option grp:ctrl_shift_toggle
+mkdir -p "$XDG_CONFIG_HOME"
+printf '[General]\nDoubleShift=true\n' > "$XDG_CONFIG_HOME/keyfliprc"
 build=${1:-build}
 "$build/keyflip" &
 app=$!
@@ -27,7 +29,11 @@ gdbus call --session --dest org.keyflip.KeyFlip --object-path /StatusNotifierIte
 failures=0
 expect() {
     local hotkey=$1 expected="$2|sentinel" got=""
-    xdotool key "$hotkey"
+    if [[ $hotkey == double-shift ]]; then
+        "$build/test-field" --double-shift
+    else
+        xdotool key "$hotkey"
+    fi
     for i in {1..30}; do
         sleep 0.04
         got=$(invoke Get)
@@ -41,6 +47,17 @@ expect() {
 }
 expect Pause 'test Привет  ||1'
 expect Pause 'test Ghbdtn  ||0'
+invoke Reset 'ghbdtnб' 7 0 false
+for i in {1..5}; do
+    expect Pause 'привет,||1'
+    expect Pause 'ghbdtnб||0'
+done
+invoke Reset 'Ghbdtn' 6 0 false
+expect double-shift 'Привет||1'
+expect double-shift 'Ghbdtn||0'
+xdotool key Shift_L Left Right Shift_L
+sleep 0.3
+[[ "$(invoke Get)" == "('Ghbdtn||0|sentinel',)" ]] || failures=$((failures+1))
 invoke Reset "Ghbdtn vbh" 0 10 false
 expect ctrl+Pause 'Привет мир|Привет мир|1'
 expect shift+Pause 'Привет Мир|Привет Мир|1'

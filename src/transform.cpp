@@ -1,4 +1,5 @@
 #include "transform.h"
+#include <QFile>
 #include <xkbcommon/xkbcommon.h>
 #include <memory>
 #include <stdexcept>
@@ -54,6 +55,77 @@ Change Transform::layout(const QString &input, Language hint) const
         result += (ru ? toUs : toRu).value(c, c);
     }
     return {result, fromRu ? Language::US : Language::RU};
+}
+
+namespace {
+// Only dictionary headwords are evidence. Do not guess missing inflections.
+bool knownRussian(const QString &word)
+{
+    static const QByteArray dictionary = [] {
+        for (auto path : {"/usr/share/hunspell/ru_RU.dic", "/usr/share/myspell/dicts/ru_RU.dic"}) {
+            QFile file(QString::fromLatin1(path));
+            if (file.open(QIODevice::ReadOnly) && file.size() <= 32 * 1024 * 1024)
+                return file.readAll();
+        }
+        return QByteArray{};
+    }();
+    const auto token = '\n' + word.toLower().toUtf8();
+    auto pos = dictionary.indexOf(token);
+    while (pos >= 0) {
+        const auto end = pos + token.size();
+        if (end == dictionary.size() || QByteArray("/\r\n\t ").contains(dictionary.at(end)))
+            return true;
+        pos = dictionary.indexOf(token, end);
+    }
+    return false;
+}
+}
+
+Change Transform::word(const QString &input, Language hint, bool punctuation) const
+{
+    auto change = layout(input, hint);
+    if (!punctuation || change.target != Language::RU || input.size() > 256)
+        return change;
+    auto end = input.size();
+    while (end && input.at(end - 1).isSpace())
+        --end;
+    auto start = end;
+    while (start && (input.at(start - 1) == ',' || input.at(start - 1) == '.'))
+        --start;
+    if (start < 2 || start == end || end - start > 4)
+        return change;
+    // A final comma can be either punctuation or the Russian letter б.
+    // Keep literal key mapping for unknown tokens (paths, commands, etc.).
+    for (auto length = end; length >= start; --length) {
+        if (knownRussian(change.text.left(length))) {
+            change.text = change.text.left(length) + input.mid(length);
+            break;
+        }
+    }
+    return change;
+}
+
+Change Repeat::next(const Transform &transform, const QString &context, const QString &input,
+                    Language hint, bool punctuation)
+{
+    const bool match = !key.isEmpty() && context == key && input == after &&
+        std::chrono::steady_clock::now() - saved < std::chrono::minutes(1);
+    const auto result = match ? Change{before, target == Language::RU ? Language::US : Language::RU}
+                              : transform.word(input, hint, punctuation);
+    clear();
+    return result;
+}
+
+void Repeat::remember(const QString &context, const QString &input, const Change &change)
+{
+    clear();
+    if (context.isEmpty() || input.size() > 4096 || change.text == input || change.target == Language::Unknown)
+        return;
+    key = context;
+    before = input;
+    after = change.text;
+    target = change.target;
+    saved = std::chrono::steady_clock::now();
 }
 
 QString Transform::letterCase(const QString &input, bool cycle)

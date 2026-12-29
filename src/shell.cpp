@@ -199,8 +199,11 @@ QString sendToKonsole(int terminal, const std::function<bool()> &focused, Comman
     for (QChar c : word)
         if (!(c >= ' ' && c <= '~') && !(c >= u'А' && c <= u'я') && c != u'Ё' && c != u'ё')
             return unavailable;
+    const auto key = QStringLiteral("konsole:%1:%2:%3:%4")
+        .arg(pid).arg(session.path).arg(prefix.first).arg(line.size());
     const auto change = command == Command::LetterCase
-        ? Change{Transform::letterCase(word, options.cycle)} : transform.layout(word, desktop.current());
+        ? Change{Transform::letterCase(word, options.cycle)}
+        : desktop.repeat.next(transform, key, word, desktop.current(), options.punctuation);
     if (change.text == word)
         return {};
 
@@ -221,6 +224,8 @@ QString sendToKonsole(int terminal, const std::function<bool()> &focused, Comman
         const auto result = access.terminalPrefix(columns);
         if (result.first != prefix.first || result.second != expected)
             continue;
+        if (command == Command::Word)
+            desktop.repeat.remember(key, word, change);
         if (options.switchLayout && change.target != Language::Unknown && active() && access.stillFocused()
             && !desktop.switchTo(change.target))
             return "Не удалось сменить раскладку. Проверьте US и RU в KDE.";
@@ -264,7 +269,13 @@ int filterText(const QStringList &arguments)
     Change change;
     if (op == "word" || op == "selection") {
         const auto hint = arguments.contains("--ru") ? Language::RU : Language::US;
-        change = Transform().layout(text, editor ? filterLayout() : hint);
+        const auto language = editor ? filterLayout() : hint;
+        if (op == "word") {
+            const bool punctuation = editor ? options.punctuation : readOptions().punctuation;
+            change = Transform().word(text, language, punctuation);
+        } else {
+            change = Transform().layout(text, language);
+        }
     } else if (op == "case" || op == "invert")
         change.text = Transform::letterCase(text, editor ? options.cycle : op == "case");
     else

@@ -179,6 +179,7 @@ struct Access::Impl {
     bool lost = false;
     bool qt = false;
     bool singleLine = false;
+    quint64 generation = 0;
 
     // Qt exposes UTF-16 offsets. Other bridges use Unicode code points.
     int units(const QString &value) const
@@ -203,6 +204,8 @@ struct Access::Impl {
     static void onFocus(AtspiEvent *event, void *data)
     {
         auto &self = *static_cast<Impl *>(data);
+        if (!event->detail1 || event->source != self.hint.get())
+            ++self.generation;
         if (event->detail1)
             self.hint = retain(event->source);
         else if (self.hint.get() == event->source)
@@ -289,6 +292,14 @@ bool Access::stillFocused()
 {
     return !d->lost && d->status != Status::Unavailable && active(d->window.get())
         && statusOf(d->target.get()) == d->status && !d->lost;
+}
+
+QString Access::repeatKey() const
+{
+    if (!d->target || d->lost || d->range.end < 0)
+        return {};
+    return QStringLiteral("atspi:%1:%2:%3")
+        .arg(quintptr(d->target.get())).arg(d->generation).arg(d->range.end);
 }
 
 bool Access::canReplace() const

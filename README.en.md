@@ -2,7 +2,7 @@
 
 [Русский](README.md) · **English**
 
-Fix text you already typed in the wrong keyboard layout on KDE Plasma. KeyFlip maps standard US QWERTY and Russian ЙЦУКЕН keys in both directions. Version 0.1.0 is experimental. Plasma 5 on X11 has the broadest test coverage.
+Fix text you already typed in the wrong keyboard layout on KDE Plasma. KeyFlip maps standard US QWERTY and Russian ЙЦУКЕН keys in both directions. Version 0.3.0 is experimental. Plasma 5 on X11 has the broadest test coverage.
 
 Typed `test Ghbdtn`? Press **Pause** to get `test Привет`. Press it again to get `test Ghbdtn` back. By default KeyFlip also switches the active keyboard layout so you can keep typing.
 
@@ -20,13 +20,22 @@ To fix a word in the middle of a sentence, select it and press `Ctrl+Pause`. Use
 
 ## How KeyFlip differs from similar tools
 
-- [Punto Switcher](https://yandex.ru/soft/punto/win/) offers automatic layout detection and text substitutions. KeyFlip waits for your shortcut. It has no dictionary, automatic substitutions or typing journal.
+- [Punto Switcher](https://yandex.ru/soft/punto/win/) offers automatic layout detection and text substitutions. KeyFlip waits for your shortcut. It does not autocorrect or keep a typing journal.
 - [XNeur](https://packages.debian.org/bookworm/xneur) supports automatic switching and manual hotkeys for the last word and selected text. KeyFlip focuses on manual KDE shortcuts, case cycling, direct edits in the zsh line editor and the document API in VS Code and Cursor.
 - [xkb-switch](https://github.com/sergei-mironov/xkb-switch) controls the active X keyboard layout from the command line. KeyFlip also converts existing text by physical key position.
 
-The zsh widget and the VS Code/Cursor file editor remember both versions of the last word for repeated presses. Other fields recompute the conversion each time. Mixed alphabets and ambiguous punctuation may fail to round-trip exactly.
+KeyFlip remembers one pair of word variants for repeated presses. In regular fields the pair is valid for up to one minute when the text and position match. Clipboard-only X11 fields have limited identity information. Navigation keys and clicks invalidate the cached pair, but programmatic changes within a window can go undetected.
+
+## Manual correction options
+
+- **Trailing periods and commas.** When you request a word conversion, KeyFlip can check Russian headwords in the system Hunspell `ru_RU.dic` file. For example, `ghbdtn,` becomes `привет,` and `rke,` becomes `клуб`. The longest match wins. Unknown words and missing dictionaries use literal key mapping. Selections always use literal mapping. This option can be disabled.
+- **Double Shift** is optional. Two complete taps within 400 ms trigger a word correction. X11 uses XInput2. Wayland requires the KeyFlip module for Fcitx5 and a client that forwards Shift events.
+- **Fcitx5 fallback** is disabled by default. Install Fcitx5, select it in KDE input method settings, restart the session if required and check that the KeyFlip module is loaded. Enable the fallback in KeyFlip settings. The client must provide surrounding text. Password, sensitive and terminal contexts and active preedit are skipped. The module cannot confirm the edit in the client or restore a selection. Try it on sample text first.
+- KeyFlip needs no access to `/dev/input` or `/dev/uinput`. Double Shift detection and invalidating clipboard-only repeats on X11 use key and mouse events. Keys are not logged.
 
 ## Installation
+
+[Package builds and checksums](packaging/README.md) cover Ubuntu 24.04, Debian 13, Fedora 44 and Arch Linux. They include the Fcitx5 module. The per-user installer below omits the module. Avoid mixing a local installation with a system package.
 
 Enable the standard **English (US)** and **Russian** layouts in KDE System Settings. Keep your usual keyboard layout shortcut. Run `echo "$XDG_SESSION_TYPE"` in a terminal to check the session type.
 
@@ -37,7 +46,7 @@ On Ubuntu 24.04 with Plasma 5, run the following in a KDE session.
 ```bash
 sudo apt install git build-essential cmake ninja-build pkg-config qtbase5-dev \
     libkf5config-dev libkf5globalaccel-dev libatspi2.0-dev at-spi2-core \
-    libxkbcommon-dev libx11-dev libxres-dev libxtst-dev libxcb1-dev xkb-data
+    libxkbcommon-dev libx11-dev libxres-dev libxtst-dev libxi-dev libxcb1-dev xkb-data hunspell-ru
 ```
 
 For Debian 13 with Plasma 6, use the Qt 6 and KF6 development packages.
@@ -45,7 +54,7 @@ For Debian 13 with Plasma 6, use the Qt 6 and KF6 development packages.
 ```bash
 sudo apt install git build-essential cmake ninja-build pkg-config qt6-base-dev qt6-declarative-dev \
     libkf6config-dev libkf6globalaccel-dev libatspi2.0-dev at-spi2-core \
-    libxkbcommon-dev libx11-dev libxres-dev libxtst-dev libxcb1-dev xkb-data
+    libxkbcommon-dev libx11-dev libxres-dev libxtst-dev libxi-dev libxcb1-dev xkb-data hunspell-ru
 ```
 
 Shell command-line editing requires zsh. The editor extensions require Python 3 and the corresponding `code` or `cursor` command on your PATH.
@@ -97,7 +106,7 @@ Integration tests ran in isolated X11 sessions under Xvfb on Ubuntu 24.04 with Q
 | FreeLens 2.1.0 | Catalog search, local zsh, focus returning from the terminal to search | `--zsh` for the terminal |
 | Tk Entry | All three actions in an application without a dedicated rule | Optional X11 mode |
 
-Tests also verified clipboard text preservation with Klipper in Chrome and Writer, and HTML clipboard preservation in Chrome. **Plasma 6 and Wayland have not had the same integration coverage.** On Wayland, KeyFlip uses AT-SPI for text access and KWin over D-Bus for layout switching. The X11 fallback is disabled there. Some fields, especially webviews and custom editors, may be inaccessible.
+Tests also verified clipboard text preservation with Klipper in Chrome and Writer, and HTML clipboard preservation in Chrome. Virtual KWin Wayland 5.27 and 6.3.6 sessions verified D-Bus layout switching and the `--switch` filter. The module was also tested with an isolated Fcitx5 input context. Plasma 6 application coverage remains limited. On Wayland, KeyFlip uses AT-SPI for text access and KWin over D-Bus for layout switching. The X11 fallback is disabled there. Some fields, especially webviews and custom editors, may be inaccessible.
 
 ## Settings
 
@@ -162,3 +171,8 @@ for suite in kickoff kickoff-no-atspi kate konsole konsole-late konsole-clients 
     tests/run-x11.sh build "$suite" || break
 done
 ```
+
+
+### Additional Wayland checks
+
+Install `dbus-daemon python3-dbus python3-gi gir1.2-glib-2.0` for the CTest D-Bus test. Run `tests/wayland.sh build/keyflip --kwin` to test a virtual KWin session. To build the input module, install `libfcitx5core-dev libfcitx5utils-dev` and add `-DKEYFLIP_FCITX5=ON -DCMAKE_INSTALL_PREFIX=/usr` to CMake. See the [workflow](.github/workflows/wayland.yml) for the isolated Fcitx5 test.

@@ -1,4 +1,6 @@
 #include "transform.h"
+#include "gesture.h"
+#include <QFile>
 #include <QCoreApplication>
 #include <QDebug>
 
@@ -20,6 +22,39 @@ int main(int argc, char **argv)
     check(t.layout("Ghbdtn!  ").text, "Привет!  ");
     check(t.layout("ghbdtn руддщ 😀").text, "привет hello 😀");
     check(t.layout("?", Language::RU).text, "&");
+    check(t.word("cj,frf", Language::US).text, "собака");
+    check(t.word("rke,", Language::US).text, "клуб");
+    check(t.word("k.,k.", Language::US).text, "люблю");
+    check(t.word("ghbdtn,", Language::US, false).text, "приветб");
+    if (QFile::exists("/usr/share/hunspell/ru_RU.dic")) {
+        check(t.word("ghbdtn,  ", Language::US).text, "привет,  ");
+        check(t.word("ghbdtn...", Language::US).text, "привет...");
+        check(t.word("rke,.", Language::US).text, "клуб.");
+    }
+    Repeat repeat;
+    QString word = "ghbdtnб ";
+    for (int i = 0; i < 10; ++i) {
+        const Change r = repeat.next(t, "a", word, i % 2 ? Language::RU : Language::US, true);
+        check(r.text, i % 2 ? "ghbdtnб " : "привет, ");
+        repeat.remember("a", word, r);
+        word = r.text;
+    }
+    repeat.remember("a", "ghbdtnб", {"привет,", Language::RU});
+    check(repeat.next(t, "b", "привет,", Language::RU, true).text, "ghbdtn?");
+    ShiftPair pair;
+    using namespace std::chrono_literals;
+    const auto at = ShiftPair::Clock::now();
+    auto key = [&](int code, bool down, int ms, bool want = false) {
+        if (pair.event(code, down, at + ms * 1ms) != want) {
+            qCritical() << "Shift event failed at" << ms;
+            ++failures;
+        }
+    };
+    key(1,true,0); key(1,false,25); key(2,true,300); key(2,false,400,true);
+    key(1,true,500); key(0,true,501); key(1,false,502);
+    key(1,true,600); key(1,false,650); key(1,true,980); key(1,false,1001);
+    key(1,true,1200); key(1,true,1220); key(1,false,1250);
+    key(1,true,1260); key(1,false,1300);
     check(t.lastWord("Ghbdtn rfr ltkf  "), "ltkf  ");
     check(t.lastWord("Ghbdtn\n   "), "");
     check(t.lastWord("   "), "");

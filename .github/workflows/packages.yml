@@ -1,0 +1,81 @@
+name: Packages
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.target }} (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: ubuntu-24.04-qt5
+            image: ubuntu:24.04
+          - target: debian-13-qt6
+            image: debian:13
+          - target: fedora-44-qt6
+            image: fedora:44
+          - target: arch-qt6
+            image: archlinux:base
+    env:
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build, run CTest and package
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          mkdir build-packages
+          docker run --rm -e RELEASE_TAG -v "$PWD:/src:ro" -v "$PWD/build-packages:/out" \
+            "$IMAGE" bash /src/packaging/build.sh
+      - name: Install in a clean container and check the filter
+        run: |
+          docker run --rm -v "$PWD/packaging:/scripts:ro" -v "$PWD/build-packages:/out:ro" \
+            "$IMAGE" bash /scripts/smoke.sh
+      - name: Compute SHA256
+        working-directory: build-packages
+        run: |
+          files=(keyflip*)
+          test "${#files[@]}" -eq 1
+          sha256sum "${files[0]}" > "${files[0]}.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: keyflip-${{ matrix.target }}-x86_64
+          path: build-packages/
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: keyflip-*
+          merge-multiple: true
+          path: packages
+      - name: Verify all packages and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: packages
+        run: |
+          cat ./*.sha256 > SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 4
+          sha256sum --check --strict SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes ./*.deb ./*.rpm ./*.pkg.tar.zst SHA256SUMS

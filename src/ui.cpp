@@ -66,6 +66,9 @@ Options readOptions()
     options.reselect = group.readEntry("Reselect", options.reselect);
 
     options.extraX11 = group.readEntry("ExtraX11", options.extraX11);
+    options.punctuation = group.readEntry("Punctuation", options.punctuation);
+    options.doubleShift = group.readEntry("DoubleShift", options.doubleShift);
+    options.fcitx = group.readEntry("Fcitx", options.fcitx);
     KConfig startup(startupPath(), KConfig::SimpleConfig);
     KConfigGroup entry(&startup, "Desktop Entry");
     options.autostart = entry.hasKey("Exec") && !entry.readEntry("Hidden", false);
@@ -84,6 +87,9 @@ bool writeOptions(const Options &options)
     group.writeEntry("SwitchLayout", options.switchLayout);
     group.writeEntry("Reselect", options.reselect);
     group.writeEntry("ExtraX11", options.extraX11);
+    group.writeEntry("Punctuation", options.punctuation);
+    group.writeEntry("DoubleShift", options.doubleShift);
+    group.writeEntry("Fcitx", options.fcitx);
     return file.sync();
 }
 
@@ -233,6 +239,9 @@ void Ui::showSettings()
     auto *word = shortcut("Исправить последнее слово");
     auto *selection = shortcut("Исправить выделенный текст");
     auto *letterCase = shortcut("Сменить регистр слова или выделения");
+    auto *doubleShift = new QCheckBox("Исправлять слово двойным нажатием Shift");
+    doubleShift->setToolTip("Два коротких нажатия за 400 мс. В Wayland нужен модуль KeyFlip для Fcitx5.");
+    form->addRow(doubleShift);
     layout->addWidget(keys);
 
     auto *behavior = new QGroupBox("Обработка текста");
@@ -241,12 +250,18 @@ void Ui::showSettings()
     cycle->setToolTip("Если отключено, каждая строчная буква станет прописной, и наоборот.");
     auto *switchLayout = new QCheckBox("Переключать раскладку после исправления");
     auto *reselect = new QCheckBox("Сохранять выделение после обработки");
+    auto *punctuation = new QCheckBox("Уточнять точки и запятые в конце слова по словарю");
+    punctuation->setToolTip("Только при исправлении слова вручную. Нужен русский словарь Hunspell.");
+    auto *fcitx = new QCheckBox("Использовать Fcitx5 для недоступных полей");
+    fcitx->setToolTip("Нужен модуль KeyFlip для Fcitx5 и поддержка текста вокруг курсора в приложении.");
     auto *extraX11 = new QCheckBox("Пробовать в других приложениях X11 без AT-SPI");
     extraX11->setToolTip("Только для текстовых полей. KeyFlip проверяет выделение через буфер обмена. "
                          "В других окнах горячие клавиши могут вызвать постороннее действие.");
     checks->addWidget(cycle);
     checks->addWidget(switchLayout);
     checks->addWidget(reselect);
+    checks->addWidget(punctuation);
+    checks->addWidget(fcitx);
     checks->addWidget(extraX11);
     extraX11->setVisible(QGuiApplication::platformName() == "xcb"
                          && qEnvironmentVariable("XDG_SESSION_TYPE") != "wayland");
@@ -263,6 +278,9 @@ void Ui::showSettings()
         reselect->setChecked(values.reselect);
         autostart->setChecked(values.autostart);
         extraX11->setChecked(values.extraX11);
+        punctuation->setChecked(values.punctuation);
+        doubleShift->setChecked(values.doubleShift);
+        fcitx->setChecked(values.fcitx);
     };
     fill(current);
 
@@ -278,7 +296,8 @@ void Ui::showSettings()
     connect(buttons, &Buttons::accepted, window, [=, this] {
         Options next{word->keySequence(), selection->keySequence(), letterCase->keySequence(),
                      cycle->isChecked(), switchLayout->isChecked(), reselect->isChecked(),
-                     autostart->isChecked(), extraX11->isChecked()};
+                     autostart->isChecked(), extraX11->isChecked(), punctuation->isChecked(),
+                     doubleShift->isChecked(), fcitx->isChecked()};
         const QString error = save(next);
         if (error.isEmpty())
             window->accept();

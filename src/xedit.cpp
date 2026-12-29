@@ -482,6 +482,7 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
             return failed;
     }
     bool wordSelected = false;
+    QString repeatKey;
     if (!access && !selected) {
         // Ctrl+Shift+Left can toggle the XKB group. Select the line prefix
         // and trim the selection from its active end when possible.
@@ -494,6 +495,8 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
             return input.isEmpty() ? QString() : failed;
         }
         const int trim = prefix.size() - input.size();
+        repeatKey = QStringLiteral("x11:%1:%2:%3").arg(qulonglong(t.window))
+            .arg(trim).arg(qHash(prefix.left(trim)));
         if (trim <= 256 && prefix.toUcs4().size() == prefix.size()) {
             if (trim && !t.press(XK_Right, XK_Shift_L, trim))
                 return failed;
@@ -502,9 +505,13 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
             return failed;
         }
     }
+    if (access && !selected)
+        repeatKey = access->repeatKey();
     Change change;
     if (command == Command::LetterCase)
         change.text = Transform::letterCase(input, options.cycle);
+    else if (!selected)
+        change = desktop.repeat.next(transform, repeatKey, input, desktop.current(), options.punctuation);
     else
         change = transform.layout(input, desktop.current());
     if (change.text == input) {
@@ -563,6 +570,11 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
         const int interval = writer ? 450 : 90;
         if (!t.until([&] { return hold.elapsed() >= interval; }, interval + 150) || !paste)
             return "Во время вставки изменилось окно или содержимое буфера.";
+    }
+    if (command == Command::Word && t.active()) {
+        desktop.repeat.remember(repeatKey, input, change);
+        if (!access)
+            desktop.watchNavigation(true);
     }
     if (selected && options.reselect && change.text.size() <= 512
         && !change.text.contains('\n') && change.text.size() == change.text.toUcs4().size())

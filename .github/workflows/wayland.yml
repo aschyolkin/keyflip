@@ -1,0 +1,42 @@
+name: Plasma 6 Wayland
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  kwin:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 20
+    steps:
+      - name: Install build and test dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git build-essential cmake ninja-build pkg-config \
+            qt6-base-dev qt6-declarative-dev libkf6config-dev libkf6globalaccel-dev \
+            libatspi2.0-dev libglib2.0-dev libxkbcommon-dev libx11-dev libxres-dev \
+            libxtst-dev libxi-dev libxcb1-dev xkb-data \
+            dbus-daemon python3-dbus python3-gi gir1.2-glib-2.0 \
+            kwin-wayland qt6-wayland libgl1-mesa-dri libfcitx5core-dev \
+            libfcitx5utils-dev fcitx5 fcitx5-modules hunspell-ru
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build with Qt 6
+        run: |
+          cmake -S . -B build -G Ninja -DKEYFLIP_QT_MAJOR=6 -DCMAKE_BUILD_TYPE=Release \
+            -DKEYFLIP_FCITX5=ON -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build --parallel 2
+      - name: Check the D-Bus contract
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^wayland-layout$'
+      - name: Switch layouts in a virtual KWin Wayland session
+        run: tests/wayland.sh build/keyflip --kwin
+      - name: Check an isolated Fcitx5 input context
+        run: |
+          DESTDIR="$PWD/build/stage" cmake --install build
+          tests/fcitx.sh "$PWD/build/stage"

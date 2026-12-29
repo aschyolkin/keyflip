@@ -6,6 +6,7 @@
 #include <QDBusArgument>
 #include <QDBusInterface>
 #include <QDBusReply>
+#include <QTimer>
 #include <array>
 #include <X11/XKBlib.h>
 #include <X11/Xatom.h>
@@ -98,6 +99,15 @@ Desktop::Desktop() : d(std::make_unique<Impl>())
     }
 }
 Desktop::~Desktop() = default;
+
+void Desktop::watchNavigation(bool watch)
+{
+    // A clipboard-only edit has no AT-SPI field identity or absolute cursor.
+    // Discard the pair on navigation, even within the same X window.
+    navigation.moved = [this] { repeat.clear(); };
+    if (!navigation.enable(watch))
+        repeat.clear();
+}
 
 void Desktop::release()
 {

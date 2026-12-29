@@ -4,6 +4,8 @@
 #include "xedit.h"
 #include "transform.h"
 #include "ui.h"
+#include "gesture.h"
+#include "fallback.h"
 
 #include <QApplication>
 #include <QDBusConnection>
@@ -11,6 +13,7 @@
 #include <QDebug>
 #include <QKeySequenceEdit>
 #include <QScopedValueRollback>
+#include <QTimer>
 #include <csignal>
 
 class CodeBridge : public QObject {
@@ -29,8 +32,10 @@ public Q_SLOTS:
 
 namespace {
 QString runCommand(Command command, const Options &options, const Transform &transform,
-                   Access &access, Desktop &desktop)
+                   Access &access, Desktop &desktop, InputBridge &bridge)
 {
+    if (command != Command::Word)
+        desktop.repeat.clear();
     if (auto result = dispatchIntegrated(desktop, command, options))
         return *result;
     // Looking for a missing AT-SPI tree on every press stalls the global
@@ -49,6 +54,7 @@ QString runCommand(Command command, const Options &options, const Transform &tra
     }
     switch (status) {
     case Access::Status::Protected:
+        desktop.repeat.clear();
         return {};
     case Access::Status::Terminal:
         return "Не удалось определить процесс терминала.";
@@ -57,6 +63,9 @@ QString runCommand(Command command, const Options &options, const Transform &tra
         if (auto result = xedit(desktop, nullptr, command, transform, options, {},
                                 status == Access::Status::ReadOnly))
             return *result;
+        if (status == Access::Status::Unavailable)
+            if (auto result = bridge.edit(command, options))
+                return *result;
         return "Не удалось получить редактируемое поле через AT-SPI.";
     case Access::Status::Editable:
         break;
@@ -68,6 +77,8 @@ QString runCommand(Command command, const Options &options, const Transform &tra
     if (!access.canReplace()) {
         if (auto result = xedit(desktop, &access, command, transform, options, input))
             return *result;
+        if (auto result = bridge.edit(command, options))
+            return *result;
         return "Для этого поля недоступна безопасная замена текста.";
     }
     if (!hasSelection) {
@@ -76,9 +87,12 @@ QString runCommand(Command command, const Options &options, const Transform &tra
         if (input.isEmpty() || input.size() >= limit)
             return {};
     }
+    const auto key = access.repeatKey();
     Change change;
     if (command == Command::LetterCase)
         change.text = Transform::letterCase(input, options.cycle);
+    else if (!hasSelection)
+        change = desktop.repeat.next(transform, key, input, desktop.current(), options.punctuation);
     else
         change = transform.layout(input, desktop.current());
     if (change.text == input)
@@ -87,6 +101,8 @@ QString runCommand(Command command, const Options &options, const Transform &tra
         return "Не удалось выделить слово. Проверьте положение курсора.";
     if (!access.replace(change.text, hasSelection && options.reselect))
         return "Не удалось подтвердить замену. Проверьте текст в приложении.";
+    if (command == Command::Word)
+        desktop.repeat.remember(key, input, change);
     if (options.switchLayout && change.target != Language::Unknown && access.stillFocused()
         && !desktop.switchTo(change.target))
         return "Текст исправлен, но сменить раскладку не удалось. Проверьте US и RU в KDE.";
@@ -136,12 +152,26 @@ int main(int argc, char **argv)
     Desktop desktop;
     Access access;
     Transform transform;
+    InputBridge inputBridge(desktop);
+    ShiftMonitor shift;
+    QTimer expiry;
+    expiry.setSingleShot(true);
+    QObject::connect(&expiry, &QTimer::timeout, &desktop, [&] {
+        desktop.repeat.clear();
+        desktop.watchNavigation(false);
+    });
+    const auto startEdit = [&] {
+        desktop.watchNavigation(false);
+        expiry.start(60000);
+    };
+    shift.tapped = [&] { desktop.trigger(Command::Word); };
     bool enabled = true, busy = false;
     desktop.trigger = [&](Command command) {
         if (!enabled || busy || app.activeWindow())
             return;
         QScopedValueRollback<bool> lock(busy, true);
-        auto error = runCommand(command, ui.options(), transform, access, desktop);
+        startEdit();
+        auto error = runCommand(command, ui.options(), transform, access, desktop, inputBridge);
         access.forgetText();
         if (!error.isEmpty()) {
             qWarning().noquote() << error;
@@ -153,6 +183,7 @@ int main(int argc, char **argv)
         if (!enabled || busy || app.activeWindow())
             return;
         QScopedValueRollback<bool> lock(busy, true);
+        startEdit();
         const auto status = access.focus(false);
         if (status == Access::Status::Protected || status == Access::Status::Terminal)
             return;
@@ -164,8 +195,22 @@ int main(int argc, char **argv)
     };
     if (!bus.registerObject("/Code", &bridge, QDBusConnection::ExportAllSlots))
         qWarning("KeyFlip: could not export editor bridge");
+    auto configure = [&](const Options &options) {
+        desktop.watchNavigation(false);
+        desktop.repeat.clear();
+        const auto error = desktop.bind(options);
+        if (!error.isEmpty())
+            return error;
+        const bool x11 = app.platformName() == "xcb" && qEnvironmentVariable("XDG_SESSION_TYPE") != "wayland";
+        if (!shift.enable(options.doubleShift && x11)) {
+            desktop.bind(ui.options());
+            return QStringLiteral("Не удалось включить двойной Shift через XInput2.");
+        }
+        inputBridge.configure(options, true);
+        return QString();
+    };
     auto bind = [&] {
-        const auto error = desktop.bind(ui.options());
+        const auto error = configure(ui.options());
         if (!error.isEmpty()) {
             qWarning().noquote() << error;
             ui.notify(error);
@@ -176,10 +221,15 @@ int main(int argc, char **argv)
         enabled = active;
         if (active)
             bind();
-        else
+        else {
+            shift.enable(false);
+            desktop.watchNavigation(false);
+            inputBridge.configure(ui.options(), false);
+            desktop.repeat.clear();
             desktop.release();
+        }
     };
-    ui.apply = [&](const Options &next) { return enabled ? desktop.bind(next) : QString(); };
+    ui.apply = [&](const Options &next) { return enabled ? configure(next) : QString(); };
     QObject::connect(&app, &QApplication::focusChanged, &desktop, [&](QWidget *, QWidget *now) {
         if (!enabled)
             return;

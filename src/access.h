@@ -17,6 +17,7 @@ public:
     std::pair<int, QString> terminalPrefix(int columns);
     bool stillFocused();
     bool canReplace() const;
+    QString repeatKey() const;
 
     // Pass the QString::size() of the suffix returned from before().
     QString before(int maxChars);

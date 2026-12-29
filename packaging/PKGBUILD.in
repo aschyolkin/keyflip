@@ -1,0 +1,18 @@
+# Used inside packaging/build.sh after compiling and testing.
+pkgname=keyflip
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Manual Russian and English keyboard layout correction for KDE'
+arch=(x86_64)
+url='https://github.com/aschyolkin/keyflip'
+# No project license has been declared.
+license=()
+depends=(qt6-base kconfig kglobalaccel at-spi2-core glib2 libxkbcommon
+         xkeyboard-config libx11 libxres libxtst libxi libxcb)
+optdepends=('fcitx5: optional input method integration'
+            'hunspell-ru: Russian dictionary for punctuation')
+options=(!debug)
+
+package() {
+    DESTDIR="$pkgdir" cmake --install /tmp/keyflip-build
+}
