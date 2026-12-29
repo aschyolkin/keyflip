@@ -7,6 +7,22 @@ fi
 build=${1:-build}
 export ZDOTDIR="$HOME"
 setxkbmap -layout us,ru -option grp:ctrl_shift_toggle
+if [[ $2 == tray ]]; then
+    case ${3:-dark} in
+        dark) suffix=-dark; other=light; other_suffix= ;;
+        light) suffix=; other=dark; other_suffix=-dark ;;
+        *) exit 2 ;;
+    esac
+    themes=$XDG_DATA_HOME/plasma/desktoptheme
+    mkdir -p "$XDG_CONFIG_HOME" "$themes"/{dark,light}
+    printf '[Colors:Window]\nBackgroundNormal=42,46,50\n' > "$themes/dark/colors"
+    printf '[Colors:Window]\nBackgroundNormal=239,240,241\n' > "$themes/light/colors"
+    set_theme() {
+        printf '[Theme]\nname=%s\n' "$1" > "$XDG_CONFIG_HOME/plasmarc.new"
+        mv "$XDG_CONFIG_HOME"/plasmarc{.new,}
+    }
+    set_theme "${3:-dark}"
+fi
 start_keyflip() {
     "$build/keyflip" &
     app=$!
@@ -14,6 +30,32 @@ start_keyflip() {
 if [[ $2 != konsole-late && $2 != konsole-clients ]]; then start_keyflip; fi
 trap 'kill "${app:-}" "${pid:-}" 2>/dev/null || true' EXIT
 case $2 in
+    tray)
+        notifier=(org.keyflip.KeyFlip /StatusNotifierItem org.kde.StatusNotifierItem)
+        check_icon() {
+            for attempt in {1..50}; do
+                result=$(busctl --user get-property "${notifier[@]}" IconName 2>/dev/null || true)
+                if [[ $result == "s \"$1\"" ]]; then echo "OK $1"; return; fi
+                sleep 0.1
+            done
+            echo "Expected icon $1, got $result" >&2
+            exit 1
+        }
+        toggle_pause() {
+            busctl --user call "${notifier[@]}" Activate ii 100 100
+            sleep 0.2
+            xdotool key Down Return
+        }
+        check_icon "keyflip$suffix"
+        toggle_pause
+        check_icon "keyflip-paused$suffix"
+        set_theme "$other"
+        check_icon "keyflip-paused$other_suffix"
+        toggle_pause
+        check_icon "keyflip$other_suffix"
+        set_theme "${3:-dark}"
+        check_icon "keyflip$suffix"
+        ;;
     kate)
         : > "$HOME/empty.txt"
         kate -n "$HOME/empty.txt" >"$HOME/kate.log" 2>&1 &

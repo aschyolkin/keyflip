@@ -4,7 +4,7 @@ set -euo pipefail
 sandbox=$(mktemp -d)
 trap 'rm -rf -- "$sandbox"' EXIT
 export HOME="$sandbox/test home" PATH="$sandbox/bin:$PATH"
-export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
+export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/custom data"
 export XDG_CACHE_HOME="$HOME/.cache"
 mkdir -p "$sandbox/bin" "$XDG_CONFIG_HOME"
 cat > "$sandbox/bin/code" <<'STUB'
@@ -34,11 +34,23 @@ if ./install.sh --uninstall; then exit 1; fi
 ./install.sh "$@" --zsh --code --cursor
 grep -Fxq unrelated "$HOME"/.local/share/keyflip/backup.*/keyflip
 desktop=$XDG_DATA_HOME/applications/org.keyflip.KeyFlip.desktop
-widget=$XDG_DATA_HOME/keyflip/keyflip.zsh
+widget=$HOME/.local/share/keyflip/keyflip.zsh
 [[ $(printf Ghbdtn | "$binary" --filter word) == Привет ]]
 grep -Fxq "Exec=\"$binary\" --settings" "$desktop"
+grep -Fxq 'Icon=keyflip' "$desktop"
+icons=$XDG_DATA_HOME/icons/hicolor/scalable/apps
+license=$HOME/.local/share/doc/keyflip/copyright
+cmp LICENSE "$license"
+for icon in icons/*.svg; do cmp "$icon" "$icons/${icon##*/}"; done
 cmp integrations/keyflip.zsh "$widget"
+# Simulate an upgrade from the three-file manifest shipped in 0.4.0.
+sha256sum "$binary" "$desktop" "$widget" > "$HOME/.local/share/keyflip/install.sha256"
+rm "$license" "$icons"/keyflip*.svg
 ./install.sh "$@" --zsh
+cmp LICENSE "$license"
+for icon in icons/*.svg; do cmp "$icon" "$icons/${icon##*/}"; done
+backups=("$HOME/.local/share/keyflip"/backup.*)
+[[ ${#backups[@]} == 1 ]]
 [[ $(grep -c 'keyflip\.zsh' "$HOME/.zshrc") == 1 ]]
 if FAIL_EDITOR=code ./install.sh --uninstall --code; then exit 1; fi
 [[ -x $binary ]]
@@ -47,7 +59,8 @@ if ./install.sh --uninstall; then exit 1; fi
 grep -q changed "$widget"
 cp integrations/keyflip.zsh "$widget"
 ./install.sh --uninstall
-[[ ! -e $binary && ! -e $desktop && ! -e $widget ]]
+[[ ! -e $binary && ! -e $desktop && ! -e $widget && ! -e $license ]]
+for icon in icons/*.svg; do [[ ! -e $icons/${icon##*/} ]]; done
 grep -q 'keyflip\.zsh' "$HOME/.zshrc"
 ./install.sh --uninstall --zsh --code --cursor
 [[ -L $HOME/.zshrc && $(cat "$XDG_CONFIG_HOME/keyfliprc") == settings ]]

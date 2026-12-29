@@ -60,6 +60,7 @@ oras push "$registry:$tag" --artifact-type application/vnd.keyflip.packages.v1 \
     --annotation "org.opencontainers.image.source=$GITHUB_SERVER_URL/$repo" \
     --annotation "org.opencontainers.image.revision=$GITHUB_SHA" \
     --annotation "org.opencontainers.image.version=$tag" \
+    --annotation "org.opencontainers.image.licenses=AGPL-3.0-only" \
     --annotation "org.opencontainers.image.description=KeyFlip packages for Ubuntu, Debian, Fedora and Arch Linux (x86_64)" \
     "${files[@]}"
 oras pull "$registry:$tag" -o verify

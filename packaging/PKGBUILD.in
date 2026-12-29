@@ -5,8 +5,7 @@ pkgrel=1
 pkgdesc='Manual Russian and English keyboard layout correction for KDE'
 arch=(x86_64)
 url='https://github.com/aschyolkin/keyflip'
-# No project license has been declared.
-license=()
+license=('AGPL-3.0-only')
 depends=(qt6-base kconfig kglobalaccel at-spi2-core glib2 libxkbcommon
          xkeyboard-config libx11 libxres libxtst libxi libxcb)
 optdepends=('fcitx5: optional input method integration'

@@ -3,7 +3,8 @@
   "publisher": "keyflip-local",
   "displayName": "KeyFlip",
   "description": "Ручное исправление раскладки US/RU в редакторе и zsh.",
-  "version": "0.4.0",
+  "version": "0.4.1",
+  "license": "AGPL-3.0-only",
   "engines": {
     "vscode": "^1.85.0"
   },

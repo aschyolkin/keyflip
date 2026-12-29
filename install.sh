@@ -43,9 +43,14 @@ done
 [[ ${HOME:-} == /* && $HOME != / && -d $HOME && $HOME != *[[:cntrl:]]* ]] ||
     fail 'Нужен абсолютный путь к домашнему каталогу в HOME.'
 prefix=$HOME/.local
+data=${XDG_DATA_HOME:-$prefix/share}
+[[ $data == /* && $data != / && $data != *[[:cntrl:]]* ]] || fail 'Проверьте XDG_DATA_HOME.'
 binary=$prefix/bin/keyflip
-desktop=$prefix/share/applications/org.keyflip.KeyFlip.desktop
+desktop=$data/applications/org.keyflip.KeyFlip.desktop
 widget=$prefix/share/keyflip/keyflip.zsh
+icons=$data/icons/hicolor/scalable/apps
+icon_names=(keyflip keyflip-dark keyflip-paused keyflip-paused-dark)
+license=$prefix/share/doc/keyflip/copyright
 rc=$HOME/.zshrc
 hook='[[ ! -r "$HOME/.local/share/keyflip/keyflip.zsh" ]] || source "$HOME/.local/share/keyflip/keyflip.zsh" # KeyFlip'
 
@@ -56,7 +61,9 @@ if "$zsh" && [[ -e $rc || -L $rc ]]; then
     [[ -f $rc && -r $rc && -w $rc ]] || fail "Невозможно изменить $rc."
 fi
 
-files=("$binary" "$desktop" "$widget")
+legacy=("$binary" "$desktop" "$widget")
+files=("${legacy[@]}" "$license")
+for name in "${icon_names[@]}"; do files+=("$icons/$name.svg"); done
 manifest=$prefix/share/keyflip/install.sha256
 [[ ! -L $manifest && ( ! -e $manifest || -f $manifest ) ]] || fail "Проверьте $manifest."
 existing=()
@@ -66,7 +73,12 @@ for file in "${files[@]}"; do
 done
 conflict=false
 if [[ -f $manifest ]]; then
-    if ! sha256sum -- "${files[@]}" | cmp -s - "$manifest"; then conflict=true; fi
+    # Before 0.4.1 the manifest covered just the binary, desktop file and widget.
+    if (( ${#existing[@]} == ${#legacy[@]} )) && sha256sum -- "${legacy[@]}" | cmp -s - "$manifest"; then
+        :
+    elif ! sha256sum -- "${files[@]}" | cmp -s - "$manifest"; then
+        conflict=true
+    fi
 elif (( ${#existing[@]} )); then
     conflict=true
 fi
@@ -94,7 +106,7 @@ if "$uninstall"; then
         fi
     fi
     if [[ -f $manifest ]]; then rm -f -- "${files[@]}" "$manifest"; fi
-    rmdir -- "${widget%/*}" 2>/dev/null || true
+    rmdir -- "${widget%/*}" "${license%/*}" 2>/dev/null || true
     echo 'KeyFlip удалён. Настройки и запись автозапуска сохранены.'
     exit 0
 fi
@@ -138,6 +150,10 @@ fi
 install -DTm755 "$build/keyflip" "$binary"
 install -DTm644 "$root/integrations/keyflip.zsh" "$widget"
 install -DTm644 "$build/keyflip.desktop" "$desktop"
+install -DTm644 "$root/LICENSE" "$license"
+for name in "${icon_names[@]}"; do
+    install -DTm644 "$root/icons/$name.svg" "$icons/$name.svg"
+done
 sha256sum -- "${files[@]}" > "$build/install.sha256"
 install -DTm644 "$build/install.sha256" "$manifest"
 

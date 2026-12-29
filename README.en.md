@@ -2,7 +2,7 @@
 
 [Русский](README.md) · **English**
 
-Fix text you already typed in the wrong keyboard layout on KDE Plasma. KeyFlip maps standard US QWERTY and Russian ЙЦУКЕН keys in both directions. Version 0.4.0 is experimental. Plasma 5 on X11 has the broadest test coverage.
+Fix text you already typed in the wrong keyboard layout on KDE Plasma. KeyFlip maps standard US QWERTY and Russian ЙЦУКЕН keys in both directions. Version 0.4.1 is experimental. Plasma 5 on X11 has the broadest test coverage.
 
 Typed `test Ghbdtn`? Press **Pause** to get `test Привет`. Press it again to get `test Ghbdtn` back. By default KeyFlip also switches the active keyboard layout so you can keep typing.
 
@@ -14,9 +14,9 @@ Typed `test Ghbdtn`? Press **Pause** to get `test Привет`. Press it again 
 
 Under **Releases → Assets**, download the package for your distribution and `SHA256SUMS`. Ubuntu and Debian have separate DEB files. Run `sha256sum --check --ignore-missing SHA256SUMS` in the download directory and check that your file passed. You can download release files without a GitHub account.
 
-After the current commit on `main` passes the package checks, GitHub Actions publishes the same files to Releases and GitHub Packages. Each new CMake version gets a tag such as `v0.4.0`. Later builds of that version are marked **Pre-release**. To download all four packages and checksums from GitHub Packages, run `oras pull ghcr.io/aschyolkin/keyflip:latest`. Use `:main` for the latest build of the branch.
+After the current commit on `main` passes the package checks, GitHub Actions publishes the same files to Releases and GitHub Packages. Each new CMake version gets a tag such as `v0.4.1`. Later builds of that version are marked **Pre-release**. To download all four packages and checksums from GitHub Packages, run `oras pull ghcr.io/aschyolkin/keyflip:latest`. Use `:main` for the latest build of the branch.
 
-To pin a specific version, use a tag such as `oras pull ghcr.io/aschyolkin/keyflip:v0.4.0`. The package is public. Only Actions artifacts require a GitHub login. To use one, choose a successful **Packages** run and extract the archive for your distribution under **Artifacts**. All packages target x86_64. Run `sha256sum --check ./*.sha256` in the extracted directory before installing.
+To pin a specific version, use a tag such as `oras pull ghcr.io/aschyolkin/keyflip:v0.4.1`. The package is public. Only Actions artifacts require a GitHub login. To use one, choose a successful **Packages** run and extract the archive for your distribution under **Artifacts**. All packages target x86_64. Run `sha256sum --check ./*.sha256` in the extracted directory before installing.
 
 | System | Artifact | Install from the extracted directory |
 | --- | --- | --- |
@@ -45,6 +45,11 @@ To fix a word in the middle of a sentence, select it and press `Ctrl+Pause`. Use
 - [xkb-switch](https://github.com/sergei-mironov/xkb-switch) controls the active X keyboard layout from the command line. KeyFlip also converts existing text by physical key position.
 
 KeyFlip remembers one pair of word variants for repeated presses. In regular fields the pair is valid for up to one minute when the text and position match. Clipboard-only X11 fields have limited identity information. Navigation keys and clicks invalidate the cached pair, but programmatic changes within a window can go undetected.
+
+## New in 0.4.1
+
+- The tray shows a blue and teal loop ![KeyFlip](icons/keyflip.svg). Pausing KeyFlip turns it gray and adds two bars ![Paused](icons/keyflip-paused.svg). The colors adapt to the Plasma panel theme.
+- KeyFlip is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).
 
 ## New in 0.4.0
 
@@ -200,12 +205,14 @@ ctest --test-dir build --output-on-failure
 
 Run `printf 'Ghbdtn' | ./build/keyflip --filter word` to check conversion without a GUI. Expected output is `Привет`.
 
-The [tests](tests/) use temporary profiles. X11 tests require Xvfb, xauth, xdotool, xprop, setxkbmap, gdbus, dbus-run-session, KGlobalAccel and the applications under test. The Kickoff test expects KWin X11, Plasma 5 and the default panel. Kickoff, Cursor and FreeLens tests require Landlock and a C compiler for isolation. Writer requires python3-uno and Tk requires python3-tk. The clipboard test uses Klipper and GTK 3 for Python. Run the wrapper from the project root.
+The [tests](tests/) use temporary profiles. X11 tests require Xvfb, xauth, xdotool, xprop, setxkbmap, gdbus, busctl, dbus-run-session, KGlobalAccel and the applications under test. The Kickoff test expects KWin X11, Plasma 5 and the default panel. Kickoff, Cursor and FreeLens tests require Landlock and a C compiler for isolation. Writer requires python3-uno and Tk requires python3-tk. The clipboard test uses Klipper and GTK 3 for Python. Run the wrapper from the project root.
 
 ```bash
 tests/install.sh --qt 5
 PATH="$PWD/build:$PATH" zsh -fic 'source tests/zsh.zsh' </dev/null
 tests/run-x11.sh build
+tests/run-x11.sh build tray dark
+tests/run-x11.sh build tray light
 for suite in kickoff kickoff-no-atspi kate konsole konsole-late konsole-clients chrome writer other clipboard vscode cursor freelens; do
     tests/run-x11.sh build "$suite" || break
 done

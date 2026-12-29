@@ -2,7 +2,7 @@
 
 **Русский** · [English](README.en.md)
 
-Исправляет уже набранный текст в KDE Plasma по горячей клавише. Поддерживает стандартные раскладки US QWERTY и русскую ЙЦУКЕН. Версия 0.4.0 экспериментальная. Самое полное покрытие проверено в Plasma 5 на X11.
+Исправляет уже набранный текст в KDE Plasma по горячей клавише. Поддерживает стандартные раскладки US QWERTY и русскую ЙЦУКЕН. Версия 0.4.1 экспериментальная. Самое полное покрытие проверено в Plasma 5 на X11.
 
 Напечатали `test Ghbdtn`? Нажмите **Pause** и получите `test Привет`. Ещё одно нажатие вернёт `test Ghbdtn`. По умолчанию вместе со словом переключается раскладка для следующего ввода.
 
@@ -14,9 +14,9 @@
 
 В разделе **Releases → Assets** скачайте пакет своей системы и `SHA256SUMS`. Для Ubuntu и Debian выберите DEB с названием вашей системы в имени файла. Проверьте загрузку командой `sha256sum --check --ignore-missing SHA256SUMS` в папке с пакетом. Вход в GitHub не требуется.
 
-После успешной проверки текущего коммита `main` GitHub Actions публикует пакеты в Releases и в GitHub Packages. Новая версия из CMake получает тег вида `v0.4.0`, последующие сборки той же версии помечены **Pre-release**. В GitHub Packages все четыре файла и контрольные суммы можно получить через `oras pull ghcr.io/aschyolkin/keyflip:latest`. Для последней сборки ветки используйте `:main`.
+После успешной проверки текущего коммита `main` GitHub Actions публикует пакеты в Releases и в GitHub Packages. Новая версия из CMake получает тег вида `v0.4.1`, последующие сборки той же версии помечены **Pre-release**. В GitHub Packages все четыре файла и контрольные суммы можно получить через `oras pull ghcr.io/aschyolkin/keyflip:latest`. Для последней сборки ветки используйте `:main`.
 
-Для воспроизводимой установки укажите конкретный тег, например `oras pull ghcr.io/aschyolkin/keyflip:v0.4.0`. Пакет публичный. Вход в GitHub нужен только для скачивания артефактов из [Actions](https://github.com/aschyolkin/keyflip/actions/workflows/packages.yml). Там выберите успешный запуск **Packages**, скачайте архив своей системы из **Artifacts** и распакуйте. Все пакеты рассчитаны на x86_64.
+Для воспроизводимой установки укажите конкретный тег, например `oras pull ghcr.io/aschyolkin/keyflip:v0.4.1`. Пакет публичный. Вход в GitHub нужен только для скачивания артефактов из [Actions](https://github.com/aschyolkin/keyflip/actions/workflows/packages.yml). Там выберите успешный запуск **Packages**, скачайте архив своей системы из **Artifacts** и распакуйте. Все пакеты рассчитаны на x86_64.
 
 | Система | Артефакт | Формат |
 | --- | --- | --- |
@@ -45,6 +45,11 @@
 - [xkb-switch](https://github.com/sergei-mironov/xkb-switch) управляет активной раскладкой X из командной строки. KeyFlip дополнительно исправляет уже введённые символы по физическим позициям клавиш.
 
 Для повторного Pause сохраняется одна пара вариантов слова. Это позволяет вернуть даже неоднозначное `ghbdtnб` после преобразования в `привет,`. В обычных полях пара действует до минуты при совпадении текста и позиции. В режиме X11 без AT-SPI видны только окно и префикс строки. Переход мышью или клавишами навигации сбрасывает повтор, но программная смена поля внутри того же окна может остаться незамеченной.
+
+## Что изменилось в 0.4.1
+
+- В трее появилась сине-бирюзовая петля ![KeyFlip](icons/keyflip.svg). На паузе она становится серой с двумя полосками ![Пауза](icons/keyflip-paused.svg). Оттенки зависят от темы панели Plasma.
+- KeyFlip распространяется по [GNU Affero General Public License, версия 3](LICENSE) (`AGPL-3.0-only`).
 
 ## Что изменилось в 0.4.0
 
@@ -200,12 +205,14 @@ ctest --test-dir build --output-on-failure
 
 Проверить фильтр без графического интерфейса можно командой `printf 'Ghbdtn' | ./build/keyflip --filter word`. Ожидается `Привет`.
 
-Тесты в [tests/](tests/) используют временные профили. Для X11 нужны Xvfb, xauth, xdotool, xprop, setxkbmap, gdbus, dbus-run-session, KGlobalAccel и проверяемые приложения. Тест Kickoff ожидает KWin X11, Plasma 5 и стандартную панель. Для изоляции Kickoff, Cursor и FreeLens нужны Landlock и компилятор C. Для Writer нужен python3-uno, для Tk нужен python3-tk. Тест буфера использует Klipper и GTK 3 для Python. Запускайте обёртку из корня проекта.
+Тесты в [tests/](tests/) используют временные профили. Для X11 нужны Xvfb, xauth, xdotool, xprop, setxkbmap, gdbus, busctl, dbus-run-session, KGlobalAccel и проверяемые приложения. Тест Kickoff ожидает KWin X11, Plasma 5 и стандартную панель. Для изоляции Kickoff, Cursor и FreeLens нужны Landlock и компилятор C. Для Writer нужен python3-uno, для Tk нужен python3-tk. Тест буфера использует Klipper и GTK 3 для Python. Запускайте обёртку из корня проекта.
 
 ```bash
 tests/install.sh --qt 5
 PATH="$PWD/build:$PATH" zsh -fic 'source tests/zsh.zsh' </dev/null
 tests/run-x11.sh build
+tests/run-x11.sh build tray dark
+tests/run-x11.sh build tray light
 for suite in kickoff kickoff-no-atspi kate konsole konsole-late konsole-clients chrome writer other clipboard vscode cursor freelens; do
     tests/run-x11.sh build "$suite" || break
 done

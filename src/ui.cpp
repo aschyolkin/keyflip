@@ -13,6 +13,8 @@
 #include <QDBusServiceWatcher>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QEvent>
+#include <QFileSystemWatcher>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -50,7 +52,7 @@ bool setAutostart(bool enabled)
             .replace("`", "\\`").replace("%", "%%");
         entry.writeEntry("Type", "Application");
         entry.writeEntry("Name", "KeyFlip");
-        entry.writeEntry("Icon", "input-keyboard");
+        entry.writeEntry("Icon", "keyflip");
         entry.writeEntry("Exec", "\"" + exe + "\"");
     }
     entry.writeEntry("Hidden", !enabled);
@@ -137,6 +139,22 @@ void setExcluded(QStringList &apps, const QString &app, bool exclude)
     }
 }
 
+// A Plasma style can override the application palette for the panel.
+static bool darkPanel()
+{
+    KConfig plasma("plasmarc", KConfig::NoGlobals);
+    const auto theme = KConfigGroup(&plasma, "Theme").readEntry("name", QStringLiteral("default"));
+    const auto path = QStandardPaths::locate(QStandardPaths::GenericDataLocation,
+        QStringLiteral("plasma/desktoptheme/%1/colors").arg(theme));
+    if (!path.isEmpty()) {
+        KConfig colors(path, KConfig::SimpleConfig);
+        const auto rgb = KConfigGroup(&colors, "Colors:Window").readEntry("BackgroundNormal", QList<int>{});
+        if (rgb.size() >= 3)
+            return qGray(rgb[0], rgb[1], rgb[2]) < 128;
+    }
+    return qGray(QApplication::palette().window().color().rgb()) < 128;
+}
+
 // Plasma dispatches right clicks to ContextMenu when there is no exported DBusMenu.
 // KStatusNotifierItem binds that call to a QMenu, while KeyFlip opens a dialog.
 class Tray final : public QObject {
@@ -152,6 +170,11 @@ class Tray final : public QObject {
 public:
     explicit Tray(Ui *ui) : QObject(ui), owner(ui)
     {
+        menu.installEventFilter(this);
+        // Plasma 5 can replace plasmarc without sending a KConfig notification.
+        connect(&styleWatcher, &QFileSystemWatcher::fileChanged, this, &Tray::updateTheme);
+        connect(&styleWatcher, &QFileSystemWatcher::directoryChanged, this, &Tray::updateTheme);
+        updateTheme();
         auto *pause = menu.addAction("Приостановить");
         pause->setCheckable(true);
         connect(pause, &QAction::toggled, this, [this](bool paused) {
@@ -192,7 +215,12 @@ public:
     QString id() const { return "keyflip"; }
     QString status() const { return "Active"; }
     QString title() const { return enabled ? "KeyFlip" : "KeyFlip (приостановлено)"; }
-    QString iconName() const { return enabled ? "input-keyboard" : "media-playback-pause"; }
+    QString iconName() const
+    {
+        if (enabled)
+            return dark ? QStringLiteral("keyflip-dark") : QStringLiteral("keyflip");
+        return dark ? QStringLiteral("keyflip-paused-dark") : QStringLiteral("keyflip-paused");
+    }
     bool itemIsMenu() const { return false; }
 
 public Q_SLOTS:
@@ -219,7 +247,35 @@ Q_SIGNALS:
     void NewIcon();
 
 private:
+    void updateTheme()
+    {
+        // Reattach after atomic replacement. Watch the directory only while the file is absent.
+        if (styleWatcher.files().isEmpty()) {
+            const auto dir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+            if (styleWatcher.addPath(dir + "/plasmarc")) {
+                if (!styleWatcher.directories().isEmpty())
+                    styleWatcher.removePath(dir);
+            } else if (styleWatcher.directories().isEmpty()) {
+                styleWatcher.addPath(dir);
+            }
+        }
+        const bool next = darkPanel();
+        if (next != dark) {
+            dark = next;
+            Q_EMIT NewIcon();
+        }
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() == QEvent::ApplicationPaletteChange)
+            updateTheme();
+        return QObject::eventFilter(object, event);
+    }
+
     Ui *owner;
+    QFileSystemWatcher styleWatcher;
+    bool dark = false;
     QMenu menu;
     QAction *exclusion;
     bool enabled = true;
@@ -230,7 +286,7 @@ private:
 Ui::Ui() : current(readOptions())
 {
     QApplication::setQuitOnLastWindowClosed(false);
-    QApplication::setWindowIcon(QIcon::fromTheme("input-keyboard"));
+    QApplication::setWindowIcon(QIcon::fromTheme("keyflip"));
     new Tray(this);
 }
 
@@ -270,7 +326,7 @@ void Ui::notify(const QString &message)
 {
     auto msg = QDBusMessage::createMethodCall("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
                                               "org.freedesktop.Notifications", "Notify");
-    msg << QStringLiteral("KeyFlip") << uint(0) << QStringLiteral("input-keyboard")
+    msg << QStringLiteral("KeyFlip") << uint(0) << QStringLiteral("keyflip")
         << QStringLiteral("KeyFlip") << message.toHtmlEscaped() << QStringList() << QVariantMap() << -1;
     QDBusConnection::sessionBus().asyncCall(msg);
 }

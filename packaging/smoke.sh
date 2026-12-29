@@ -19,6 +19,11 @@ case "$ID" in
 esac
 
 test -f /usr/share/applications/org.keyflip.KeyFlip.desktop
+grep -Fxq 'Icon=keyflip' /usr/share/applications/org.keyflip.KeyFlip.desktop
+for icon in keyflip keyflip-dark keyflip-paused keyflip-paused-dark; do
+    test -s "/usr/share/icons/hicolor/scalable/apps/$icon.svg"
+done
+grep -q 'GNU AFFERO GENERAL PUBLIC LICENSE' /usr/share/doc/keyflip/copyright
 test -f /usr/share/keyflip/keyflip.zsh
 test -f /usr/share/fcitx5/addon/keyflip.conf
 shopt -s nullglob
