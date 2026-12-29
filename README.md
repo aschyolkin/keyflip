@@ -16,7 +16,7 @@
 
 После успешной проверки текущего коммита `main` GitHub Actions публикует пакеты в Releases и в GitHub Packages. Новая версия из CMake получает тег вида `v0.3.0`, последующие сборки той же версии помечены **Pre-release**. В GitHub Packages все четыре файла и контрольные суммы можно получить через `oras pull ghcr.io/aschyolkin/keyflip:latest`. Для последней сборки ветки используйте `:main`.
 
-Для сборки из [Actions](https://github.com/aschyolkin/keyflip/actions/workflows/packages.yml) выберите успешный запуск **Packages**, скачайте архив своей системы из **Artifacts** и распакуйте. Для скачивания артефактов Actions нужен вход в GitHub. Все пакеты рассчитаны на x86_64.
+Для воспроизводимой установки укажите конкретный тег, например `oras pull ghcr.io/aschyolkin/keyflip:v0.3.0`. Пакет публичный. Вход в GitHub нужен только для скачивания артефактов из [Actions](https://github.com/aschyolkin/keyflip/actions/workflows/packages.yml). Там выберите успешный запуск **Packages**, скачайте архив своей системы из **Artifacts** и распакуйте. Все пакеты рассчитаны на x86_64.
 
 | Система | Артефакт | Формат |
 | --- | --- | --- |

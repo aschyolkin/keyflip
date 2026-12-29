@@ -16,7 +16,7 @@ Under **Releases → Assets**, download the package for your distribution and `S
 
 After the current commit on `main` passes the package checks, GitHub Actions publishes the same files to Releases and GitHub Packages. Each new CMake version gets a tag such as `v0.3.0`. Later builds of that version are marked **Pre-release**. To download all four packages and checksums from GitHub Packages, run `oras pull ghcr.io/aschyolkin/keyflip:latest`. Use `:main` for the latest build of the branch.
 
-To use an Actions build, sign in to GitHub, choose a successful **Packages** run and extract the archive for your distribution under **Artifacts**. All packages target x86_64. Run `sha256sum --check ./*.sha256` in the extracted directory before installing.
+To pin a specific version, use a tag such as `oras pull ghcr.io/aschyolkin/keyflip:v0.3.0`. The package is public. Only Actions artifacts require a GitHub login. To use one, choose a successful **Packages** run and extract the archive for your distribution under **Artifacts**. All packages target x86_64. Run `sha256sum --check ./*.sha256` in the extracted directory before installing.
 
 | System | Artifact | Install from the extracted directory |
 | --- | --- | --- |

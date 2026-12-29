@@ -15,7 +15,7 @@
 
 В [Releases](https://github.com/aschyolkin/keyflip/releases/latest) скачайте из **Assets** пакет своей системы и файл `SHA256SUMS`. Для Ubuntu и Debian выберите DEB с названием дистрибутива в имени.
 
-В [GitHub Packages](https://github.com/aschyolkin/keyflip/pkgs/container/keyflip) те же файлы хранятся вместе как OCI-артефакт. Скачайте их с помощью [ORAS](https://oras.land/) в отдельный каталог. Для закрытого пакета сначала выполните `oras login ghcr.io` с правом `read:packages`.
+В [GitHub Packages](https://github.com/aschyolkin/keyflip/pkgs/container/keyflip) те же файлы хранятся вместе как публичный OCI-артефакт. Скачайте их с помощью [ORAS](https://oras.land/) в отдельный каталог. Авторизация не нужна. Чтобы получить конкретную версию, замените `:latest` на тег выпуска, например `:v0.3.0`.
 
 ```bash
 oras pull ghcr.io/aschyolkin/keyflip:latest -o keyflip-packages

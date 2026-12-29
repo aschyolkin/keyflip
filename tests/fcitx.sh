@@ -11,6 +11,11 @@ env -i HOME="$tmp" LANG=C.UTF-8 PATH=/usr/bin:/bin KEYFLIP_TEST=isolated \
     dbus-run-session -- bash -ec '
         fcitx5 --disable=wayland,xcb,classicui,notificationitem >"$HOME/fcitx.log" 2>&1 &
         pid=$!
-        trap "kill $pid 2>/dev/null || true" EXIT
+        # Fcitx writes its settings on shutdown. Wait before removing HOME.
+        stop_fcitx() {
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" || true
+        }
+        trap stop_fcitx EXIT
         python3 "$1" || { tail -20 "$HOME/fcitx.log"; exit 1; }
     ' bash "$(dirname "$0")/fcitx.py"
