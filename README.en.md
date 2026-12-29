@@ -187,6 +187,11 @@ for suite in kickoff kickoff-no-atspi kate konsole konsole-late konsole-clients 
 done
 ```
 
+To stress-test Konsole, run 100 bursts of 10 Pause presses spaced 15 ms apart. The test checks the word and cursor position after each press and the keyboard layout at the end of each burst.
+
+```bash
+KEYFLIP_TEST_BURSTS=100 tests/run-x11.sh build konsole
+```
 
 ### Additional Wayland checks
 

@@ -82,6 +82,11 @@ case $2 in
         done
         ;;
     konsole|konsole-late)
+        bursts=${KEYFLIP_TEST_BURSTS:-1}
+        if [[ ! $bursts =~ ^[1-9][0-9]*$ ]]; then
+            echo 'KEYFLIP_TEST_BURSTS must be a positive integer' >&2
+            exit 2
+        fi
         if [[ $2 == konsole-late ]]; then
             unset QT_LINUX_ACCESSIBILITY_ALWAYS_ON QT_ACCESSIBILITY
         fi
@@ -136,17 +141,19 @@ ZSH
             [[ "$got" == "$expected" && $group == $((n % 2)) ]]
         done
         # Also send a burst without waiting for each operation to complete.
-        : > "$HOME/steps"
-        xdotool key --repeat 10 --delay 15 Pause
-        for attempt in {1..100}; do
-            if [[ $(wc -l < "$HOME/steps") -ge 10 ]]; then break; fi
-            sleep 0.01
+        for ((burst=1; burst<=bursts; burst++)); do
+            : > "$HOME/steps"
+            xdotool key --repeat 10 --delay 15 Pause
+            for attempt in {1..200}; do
+                if [[ $(wc -l < "$HOME/steps") -ge 10 ]]; then break; fi
+                sleep 0.01
+            done
+            for n in {1..5}; do
+                printf '%s\n' '11|echo Привет' '11|echo Ghbdtn'
+            done | diff -u - "$HOME/steps"
+            [[ $("$build/test-field" --group) == 0 ]]
+            echo "OK $2 rapid Pause x10, burst $burst"
         done
-        for n in {1..5}; do
-            printf '%s\n' '11|echo Привет' '11|echo Ghbdtn'
-        done | diff -u - "$HOME/steps"
-        [[ $("$build/test-field" --group) == 0 ]]
-        echo "OK $2 rapid Pause x10"
         xdotool key Pause
         sleep 0.5
         xdotool key ctrl+x ctrl+l

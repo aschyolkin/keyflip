@@ -6,7 +6,7 @@
 #include <QDBusArgument>
 #include <QDBusInterface>
 #include <QDBusReply>
-#include <QTimer>
+#include <QThread>
 #include <array>
 #include <X11/XKBlib.h>
 #include <X11/Xatom.h>
@@ -216,12 +216,36 @@ static bool switchGroup(Display *display, Language target)
     if (group < 0)
         return false;
     if (display) {
-        XkbLockGroup(display, XkbUseCoreKbd, group);
-        XSync(display, False);
-    } else {
-        QDBusInterface keyboard(service, path, interface);
-        keyboard.call("setLayout", uint(group));
+        // A new global shortcut can grab the keyboard while the ZLE helper
+        // switches groups. Retry only an absolute group request, never text.
+        auto focus = [display] {
+            Window id = None;
+            int revert;
+            XGetInputFocus(display, &id, &revert);
+            return id;
+        };
+        const auto initial = focus();
+        for (int delay : {0, 3, 7, 13, 23, 37}) {
+            if (delay) {
+                QThread::msleep(delay);
+                if (focus() != initial)
+                    return false;
+                const auto now = layouts(display);
+                if (now.current() == target)
+                    return true;
+                if (now.ids != state.ids || now.group != state.group)
+                    return false;
+            }
+            if (!XkbLockGroup(display, XkbUseCoreKbd, group))
+                return false;
+            XSync(display, False);
+            if (layouts(display).current() == target)
+                return true;
+        }
+        return false;
     }
+    QDBusInterface keyboard(service, path, interface);
+    keyboard.call("setLayout", uint(group));
     return layouts(display).current() == target;
 }
 

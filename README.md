@@ -187,6 +187,11 @@ for suite in kickoff kickoff-no-atspi kate konsole konsole-late konsole-clients 
 done
 ```
 
+Для проверки быстрых повторов в Konsole запустите 100 серий по 10 нажатий Pause с интервалом 15 мс. Тест сверяет слово и положение курсора после каждого нажатия, а раскладку - в конце каждой серии.
+
+```bash
+KEYFLIP_TEST_BURSTS=100 tests/run-x11.sh build konsole
+```
 
 ### Дополнительные проверки Wayland
 
