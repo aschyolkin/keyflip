@@ -31,6 +31,18 @@ public Q_SLOTS:
             data->setData("application/x-kde-onlyReplaceEmpty", "1");
         QApplication::clipboard()->setMimeData(data);
     }
+    void SetBinaryClipboard()
+    {
+        auto *data = new QMimeData;
+        data->setData("application/x-keyflip-test", QByteArray::fromHex("00ff42"));
+        QApplication::clipboard()->setMimeData(data);
+    }
+    bool BinaryClipboardIntact()
+    {
+        const auto *data = QApplication::clipboard()->mimeData();
+        return QApplication::clipboard()->ownsClipboard() &&
+            data->data("application/x-keyflip-test") == QByteArray::fromHex("00ff42");
+    }
     QString GetClipboard()
     {
         const auto *data = QApplication::clipboard()->mimeData();

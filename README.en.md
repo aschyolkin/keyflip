@@ -173,7 +173,7 @@ KeyFlip runs locally. The primary method uses AT-SPI to check the field, focus a
 
 The X11 fallback may select and copy text, simulate typing or paste the result. Keep focus in the same field until it finishes. If an operation fails, check the text and selection before typing again. Applications can reject a paste or change formatting and undo history. Without AT-SPI, word conversion depends on Home key behavior and is limited to 256 characters. Reselection is limited to 512 characters on a single line.
 
-KeyFlip tries to restore plain text, HTML and RTF on the clipboard. Unknown formats, images, files or content over 4 MiB may cancel a fallback operation. Copied fragments can remain in Klipper history. **Avoid using these shortcuts on passwords or secrets.** Fields marked as protected through AT-SPI are skipped. Without that information, KeyFlip cannot reliably identify sensitive fields.
+KeyFlip tries to restore plain text, HTML and RTF on the clipboard. Unknown formats, images, files or content over 4 MiB may cancel a fallback operation. In Chrome and Chromium on X11, if the clipboard cannot be saved, KeyFlip tries to verify the selection via AT-SPI or PRIMARY and type the replacement. If the address bar has an inline suggestion selected, dismiss it with `Backspace` before pressing `Pause`. Copied fragments can remain in Klipper history. **Avoid using these shortcuts on passwords or secrets.** Fields marked as protected through AT-SPI are skipped. Without that information, KeyFlip cannot reliably identify sensitive fields.
 
 KeyFlip needs no access to `/dev/input` or `/dev/uinput`. Double Shift detection and invalidating repeats on X11, including in Konsole, use key and mouse events. Keys are not logged.
 

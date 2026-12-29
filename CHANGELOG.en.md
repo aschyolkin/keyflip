@@ -2,6 +2,11 @@
 
 [User guide](README.en.md) · [Русский](CHANGELOG.md)
 
+## [0.5.2](https://github.com/aschyolkin/keyflip/releases/tag/v0.5.2)
+
+- In Chrome and Chromium on X11, `Pause` and `Ctrl+Pause` can now work even when KeyFlip cannot preserve the clipboard formats. KeyFlip verifies the selection via AT-SPI or PRIMARY and types the replacement without overwriting the clipboard.
+- When Chrome withholds text during word correction in a password field, KeyFlip clears the selection it made.
+
 ## [0.5.1](https://github.com/aschyolkin/keyflip/releases/tag/v0.5.1)
 
 - In Konsole, `Ctrl+Pause` corrects selected text on the prompt row. When Codex handles the mouse itself on X11, KeyFlip checks its recent selection against the text before the caret. Dragging slightly past the end of the text also works.

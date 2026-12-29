@@ -157,6 +157,27 @@ public:
         return false;
     }
 
+    QString primary() const
+    {
+        const auto owner = XGetSelectionOwner(display, XA_PRIMARY);
+        if (!sameClient(owner))
+            return {};
+        const auto text = clipboard->text(QClipboard::Selection);
+        return active() && XGetSelectionOwner(display, XA_PRIMARY) == owner ? text : QString();
+    }
+
+    // A browser can retain PRIMARY after deselection. Only trust a fresh
+    // response to our own selection gesture from the focused X11 client.
+    QString extendPrimary(KeySym key) const
+    {
+        bool changed = false;
+        QObject scope;
+        QObject::connect(clipboard, &QClipboard::selectionChanged, &scope, [&] { changed = true; });
+        if (!press(key, XK_Shift_L) || !until([&] { return changed; }, 250))
+            return {};
+        return primary();
+    }
+
     bool released() const
     {
         char keys[32]{};
@@ -484,11 +505,44 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
     if (!t.until([&] { return t.released(); }, 1200))
         return failed;
 
+    const auto windowClass = t.windowClass();
+    const bool writer = windowClass == "libreoffice-writer";
+    const bool chromium = windowClass.startsWith("google-chrome") || windowClass.startsWith("chromium");
     ClipboardBackup backup(t);
-    if (!backup.save())
+    const bool noClipboard = !backup.save();
+    if (noClipboard && !chromium)
         return "Не удалось сохранить форматы буфера обмена. Замена отменена.";
     QString input = knownSelection;
-    if (!access && (command != Command::Word || t.sameClient(XGetSelectionOwner(t.display, XA_PRIMARY)))) {
+    if (noClipboard && !access) {
+        const auto previous = t.primary();
+        if (selectionOnly(command) && previous.isEmpty())
+            return QString();
+        auto probe = t.extendPrimary(XK_Left);
+        KeySym restore = XK_Right;
+        if (probe.isEmpty()) {
+            // Undo a blind Shift+Left in a field that doesn't publish PRIMARY.
+            // At column zero this can instead select the first character.
+            probe = t.extendPrimary(XK_Right);
+            restore = XK_Left;
+            if (probe.toUcs4().size() == 1 && previous != probe && previous.size() != 2) {
+                t.press(XK_Left);
+                return QString();
+            }
+        }
+        if (probe.isEmpty() || (restore == XK_Left && previous == probe))
+            return QString();
+        // A nonempty selection grows or shrinks by one cell. Restore it
+        // before acting. Never use a stale previous PRIMARY as input.
+        if (probe.toUcs4().size() != 1 || (previous.size() == 2 && previous.contains(probe))) {
+            const auto restored = t.extendPrimary(restore);
+            if (command == Command::Word || restored.isEmpty() || restored != previous)
+                return QString();
+            input = restored;
+        } else if (selectionOnly(command)) {
+            t.press(restore);
+            return QString();
+        }
+    } else if (!access && (command != Command::Word || t.sameClient(XGetSelectionOwner(t.display, XA_PRIMARY)))) {
         // Chrome may retain PRIMARY after moving the cursor. An empty
         // selection never answers Copy, so keep this initial probe short.
         input = backup.copy(selectionOnly(command) ? 450 : 120);
@@ -511,10 +565,25 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
         // Ctrl+Shift+Left can toggle the XKB group. Select the line prefix
         // and trim the selection from its active end when possible.
         const auto previousOwner = XGetSelectionOwner(t.display, XA_PRIMARY);
-        if (!t.press(XK_Home, XK_Shift_L))
-            return failed;
-        const QString prefix = backup.copy();
+        QString prefix;
+        if (noClipboard) {
+            prefix = t.extendPrimary(XK_Home);
+            if (prefix.isEmpty()) {
+                t.press(XK_Right);
+                return failed;
+            }
+        } else {
+            if (!t.press(XK_Home, XK_Shift_L))
+                return failed;
+            prefix = backup.copy();
+        }
         if (prefix.isEmpty()) {
+            if (chromium) {
+                // At the beginning of a normal field, Shift+Right selects
+                // its first character. A masked field won't publish it.
+                t.press(t.extendPrimary(XK_Right).isEmpty() ? XK_Right : XK_Left);
+                return QString();
+            }
             // Only collapse a new selection if copying failed. At column zero
             // Shift+Home selects nothing and Right would move the caret.
             const auto owner = XGetSelectionOwner(t.display, XA_PRIMARY);
@@ -533,7 +602,7 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
         const int trim = prefix.size() - input.size();
         repeatKey = QStringLiteral("x11:%1:%2:%3").arg(qulonglong(t.window))
             .arg(trim).arg(qHash(prefix.left(trim)));
-        if (trim <= 256 && prefix.toUcs4().size() == prefix.size()) {
+        if (!noClipboard && trim <= 256 && prefix.toUcs4().size() == prefix.size()) {
             if (trim && !t.press(XK_Right, XK_Shift_L, trim))
                 return failed;
             wordSelected = true;
@@ -581,6 +650,12 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
     if (access) {
         if (!access->stillFocused() || access->selected() != input)
             return failed;
+    } else if (noClipboard) {
+        if (!t.until([&] { return t.primary() == input; })) {
+            if (!selected)
+                t.press(XK_Right);
+            return failed;
+        }
     } else if (backup.copy() != input ||
                (t.verifyPrimary && (!t.sameClient(XGetSelectionOwner(t.display, XA_PRIMARY))
                  || t.clipboard->text(QClipboard::Selection) != input))) {
@@ -588,9 +663,6 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
             t.press(XK_Right);
         return failed;
     }
-    const auto windowClass = t.windowClass();
-    const bool writer = windowClass == "libreoffice-writer";
-    const bool chromium = windowClass.startsWith("google-chrome") || windowClass.startsWith("chromium");
     // A clipboard read may be an early format probe. For ordinary words
     // avoid a race with a clipboard manager restoring the previous text.
     Typing result = Typing::Unsupported;
@@ -599,8 +671,11 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
     if (result == Typing::Interrupted)
         return "Не удалось ввести весь текст. Проверьте содержимое поля.";
     if (result == Typing::Unsupported) {
-        if (t.verifyPrimary)
+        if (t.verifyPrimary || noClipboard) {
+            if (noClipboard && !selected)
+                t.press(XK_Right);
             return "Для этого приложения нужен текст до 256 печатных символов US/RU.";
+        }
         Transfer transfer(t);
         QPointer<QMimeData> paste = new QMimeData;
         paste->setText(change.text);

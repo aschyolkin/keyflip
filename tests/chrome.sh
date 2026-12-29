@@ -52,6 +52,23 @@ check() {
 }
 for tag in INPUT TEXTAREA DIV; do
     check "$tag|test Ghbdtn||"
+    if [[ $tag == INPUT ]]; then
+        invoke SetBinaryClipboard
+        xdotool key Pause
+        check 'INPUT|test Привет||'
+        xdotool key Pause
+        check 'INPUT|test Ghbdtn||'
+        xdotool key ctrl+a Pause
+        sleep .65
+        check 'INPUT|test Ghbdtn|test Ghbdtn|'
+        xdotool key ctrl+Pause
+        check 'INPUT|еуые Привет|еуые Привет|'
+        xdotool key ctrl+Pause
+        check 'INPUT|test Ghbdtn|test Ghbdtn|'
+        [[ "$(invoke BinaryClipboardIntact)" == '(true,)' ]]
+        xdotool key End
+        invoke SetClipboard false
+    fi
     if [[ $tag == TEXTAREA ]]; then
         [[ "$(invoke GetClipboard)" == "('sentinel|',)" ]]
         echo "OK KDE clipboard"
@@ -74,3 +91,20 @@ xdotool key Pause
 sleep .95
 check 'INPUT|test Ghbdtn||'
 echo "OK password unchanged"
+
+invoke SetBinaryClipboard
+xdotool key Pause
+sleep .8
+check 'INPUT|test Ghbdtn||'
+[[ "$(invoke BinaryClipboardIntact)" == '(true,)' ]]
+"$build/keyflip" --layout us
+xdotool key ctrl+l
+xdotool type --delay 45 'test Ghbdtn'
+sleep .3
+xdotool key Pause
+sleep .95
+[[ "$(invoke BinaryClipboardIntact)" == '(true,)' ]]
+xdotool key ctrl+a ctrl+c
+sleep .25
+[[ "$(invoke GetClipboard)" == "('test Привет|',)" ]]
+echo "OK Chrome address bar with binary clipboard"
