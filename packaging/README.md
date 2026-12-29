@@ -68,4 +68,4 @@ printf '%s\n' "$out"
 
 Для повторной публикации запустите **Actions → Packages → Run workflow** на `main` или теге версии. Если релиз уже создан, публикация в GHCR использует его файлы с проверкой SHA256. Workflow повторно скачивает OCI-артефакт и сверяет его с файлами выпуска перед обновлением общих тегов.
 
-KeyFlip распространяется по [GNU AGPL v3](../LICENSE) (`AGPL-3.0-only`). Пакеты устанавливают текст лицензии в `/usr/share/doc/keyflip/copyright`.
+KeyFlip распространяется по [GNU AGPL v3](../LICENSE) (`AGPL-3.0-only`). В Arch Linux текст лицензии находится в `/usr/share/licenses/keyflip/LICENSE`, в пакетах DEB и RPM - в `/usr/share/doc/keyflip/copyright`.

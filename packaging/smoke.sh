@@ -2,6 +2,7 @@
 # Start from a fresh image without build dependencies.
 set -euo pipefail
 source /etc/os-release
+license=/usr/share/doc/keyflip/copyright
 case "$ID" in
     ubuntu|debian)
         # shellcheck source=packaging/apt.sh
@@ -14,6 +15,7 @@ case "$ID" in
     arch)
         pacman -Syu --noconfirm
         pacman -U --noconfirm /out/*.pkg.tar.zst
+        license=/usr/share/licenses/keyflip/LICENSE
         ;;
     *) echo "Unsupported image: $ID" >&2; exit 1 ;;
 esac
@@ -23,7 +25,7 @@ grep -Fxq 'Icon=keyflip' /usr/share/applications/org.keyflip.KeyFlip.desktop
 for icon in keyflip keyflip-dark keyflip-paused keyflip-paused-dark; do
     test -s "/usr/share/icons/hicolor/scalable/apps/$icon.svg"
 done
-grep -q 'GNU AFFERO GENERAL PUBLIC LICENSE' /usr/share/doc/keyflip/copyright
+grep -q 'GNU AFFERO GENERAL PUBLIC LICENSE' "$license"
 test -f /usr/share/keyflip/keyflip.zsh
 test -f /usr/share/fcitx5/addon/keyflip.conf
 shopt -s nullglob
