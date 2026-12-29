@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "transform.h"
 
 #include <KConfig>
 #include <KConfigGroup>
@@ -14,13 +15,21 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QIcon>
 #include <QKeySequenceEdit>
+#include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QStandardPaths>
+#include <QStyle>
+#include <QTabWidget>
+#include <QToolButton>
 #include <QVBoxLayout>
+
+#include <utility>
 
 namespace {
 
@@ -61,14 +70,18 @@ Options readOptions()
     readShortcut("Word", options.word);
     readShortcut("Selection", options.selection);
     readShortcut("LetterCase", options.letterCase);
+    readShortcut("Translit", options.translit);
     options.cycle = group.readEntry("Cycle", options.cycle);
     options.switchLayout = group.readEntry("SwitchLayout", options.switchLayout);
     options.reselect = group.readEntry("Reselect", options.reselect);
+    options.undoSelection = group.readEntry("UndoSelection", options.undoSelection);
 
     options.extraX11 = group.readEntry("ExtraX11", options.extraX11);
     options.punctuation = group.readEntry("Punctuation", options.punctuation);
     options.doubleShift = group.readEntry("DoubleShift", options.doubleShift);
     options.fcitx = group.readEntry("Fcitx", options.fcitx);
+    options.tracking = options.fcitx && group.readEntry("Tracking", options.tracking);
+    options.excluded = group.readEntry("Excluded", QStringList{});
     KConfig startup(startupPath(), KConfig::SimpleConfig);
     KConfigGroup entry(&startup, "Desktop Entry");
     options.autostart = entry.hasKey("Exec") && !entry.readEntry("Hidden", false);
@@ -83,14 +96,45 @@ bool writeOptions(const Options &options)
     group.writeEntry("Word", options.word.toString());
     group.writeEntry("Selection", options.selection.toString());
     group.writeEntry("LetterCase", options.letterCase.toString());
+    group.writeEntry("Translit", options.translit.toString());
     group.writeEntry("Cycle", options.cycle);
     group.writeEntry("SwitchLayout", options.switchLayout);
     group.writeEntry("Reselect", options.reselect);
+    group.writeEntry("UndoSelection", options.undoSelection);
     group.writeEntry("ExtraX11", options.extraX11);
     group.writeEntry("Punctuation", options.punctuation);
     group.writeEntry("DoubleShift", options.doubleShift);
     group.writeEntry("Fcitx", options.fcitx);
+    group.writeEntry("Tracking", options.tracking);
+    group.writeEntry("Excluded", options.excluded);
     return file.sync();
+}
+
+QStringList excludedApps(const QPlainTextEdit *editor)
+{
+    QStringList apps;
+    const auto lines = editor->toPlainText().split('\n');
+    for (const auto &line : lines) {
+        const auto app = line.trimmed();
+        if (!app.isEmpty() && !apps.contains(app, Qt::CaseInsensitive))
+            apps << app;
+    }
+    return apps;
+}
+
+void setExcluded(QStringList &apps, const QString &app, bool exclude)
+{
+    if (exclude) {
+        if (!Transform::excluded(apps, app))
+            apps << app;
+    } else {
+        for (auto it = apps.begin(); it != apps.end();) {
+            if (Transform::excluded({*it}, app))
+                it = apps.erase(it);
+            else
+                ++it;
+        }
+    }
 }
 
 // Plasma dispatches right clicks to ContextMenu when there is no exported DBusMenu.
@@ -117,7 +161,13 @@ public:
             Q_EMIT NewIcon();
             Q_EMIT NewTitle();
         });
+        exclusion = menu.addAction(QString());
+        connect(exclusion, &QAction::triggered, this, [this] {
+            owner->toggleExclusion(exclusion->data().toString());
+        });
+        menu.addSeparator();
         menu.addAction(QIcon::fromTheme("configure"), "Настройки…", owner, &Ui::showSettings);
+        menu.addAction(QIcon::fromTheme("dialog-information"), "Диагностика…", owner, &Ui::showDiagnostics);
         menu.addSeparator();
         menu.addAction(QIcon::fromTheme("application-exit"), "Выход", qApp, &QCoreApplication::quit);
 
@@ -146,7 +196,21 @@ public:
     bool itemIsMenu() const { return false; }
 
 public Q_SLOTS:
-    void Activate(int x, int y) { menu.popup(QPoint(x, y)); }
+    void Activate(int x, int y)
+    {
+        // Opening the menu can take focus away from the target.
+        const QString app = owner->program ? owner->program().trimmed() : QString();
+        exclusion->setData(app);
+        exclusion->setEnabled(!app.isEmpty() && !app.contains('\n') && !app.contains('\r'));
+        if (exclusion->isEnabled()) {
+            const auto label = Transform::excluded(owner->options().excluded, app)
+                ? QStringLiteral("Убрать «%1» из исключений") : QStringLiteral("Исключить «%1»");
+            exclusion->setText(label.arg(QString(app).replace("&", "&&")));
+        } else {
+            exclusion->setText("Активная программа не определена");
+        }
+        menu.popup(QPoint(x, y));
+    }
     void ContextMenu(int, int) { owner->showSettings(); }
     void SecondaryActivate(int, int) { owner->showSettings(); }
 
@@ -157,6 +221,7 @@ Q_SIGNALS:
 private:
     Ui *owner;
     QMenu menu;
+    QAction *exclusion;
     bool enabled = true;
 };
 
@@ -171,6 +236,36 @@ Ui::Ui() : current(readOptions())
 
 Ui::~Ui() = default;
 
+void Ui::showDiagnostics()
+{
+    QMessageBox info(QMessageBox::Information, "Диагностика KeyFlip", {}, QMessageBox::Ok,
+                     dialog && dialog->isVisible() ? dialog.get() : nullptr);
+    info.setTextFormat(Qt::PlainText);
+    info.setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    info.setText(diagnostics ? diagnostics() : QStringLiteral("Диагностика недоступна."));
+    info.exec();
+}
+
+void Ui::toggleExclusion(const QString &app)
+{
+    if (app.isEmpty())
+        return;
+    Options next = current;
+    const bool exclude = !Transform::excluded(current.excluded, app);
+    setExcluded(next.excluded, app, exclude);
+    const auto error = save(next);
+    if (!error.isEmpty()) {
+        notify(error);
+        return;
+    }
+    // Keep unsaved changes in an open settings window.
+    if (dialog && dialog->isVisible()) {
+        auto draft = excludedApps(exclusions);
+        setExcluded(draft, app, exclude);
+        exclusions->setPlainText(draft.join('\n'));
+    }
+}
+
 void Ui::notify(const QString &message)
 {
     auto msg = QDBusMessage::createMethodCall("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
@@ -182,10 +277,15 @@ void Ui::notify(const QString &message)
 
 QString Ui::save(const Options &next)
 {
-    if (next.word.count() != 1 || next.selection.count() != 1 || next.letterCase.count() != 1)
-        return "Задайте по одному сочетанию клавиш для каждого действия.";
-    if (next.word == next.selection || next.word == next.letterCase || next.selection == next.letterCase)
-        return "Для разных действий нужны разные сочетания клавиш.";
+    QList<QKeySequence> shortcuts{next.word, next.selection, next.letterCase};
+    if (!next.translit.isEmpty())
+        shortcuts << next.translit;
+    for (const auto &shortcut : std::as_const(shortcuts)) {
+        if (shortcut.count() != 1)
+            return "Для каждого действия задайте одно сочетание. Транслитерацию можно отключить.";
+        if (shortcuts.count(shortcut) > 1)
+            return "Для разных действий нужны разные сочетания клавиш.";
+    }
 
     if (apply) {
         const QString error = apply(next);
@@ -226,61 +326,121 @@ void Ui::showSettings()
     window->setWindowTitle("Настройки KeyFlip");
     auto *layout = new QVBoxLayout(window);
 
+    auto *tabs = new QTabWidget;
+    layout->addWidget(tabs);
+    auto page = [tabs](const QString &title) {
+        auto *widget = new QWidget;
+        tabs->addTab(widget, title);
+        return new QVBoxLayout(widget);
+    };
+    auto note = [](const QString &text) {
+        auto *label = new QLabel(text);
+        label->setWordWrap(true);
+        return label;
+    };
+
+    auto *general = page("Основные");
     auto *keys = new QGroupBox("Глобальные сочетания клавиш");
+    general->addWidget(keys);
     auto *form = new QFormLayout(keys);
-    auto shortcut = [form](const QString &label) {
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    auto shortcut = [form](const QString &label, bool optional = false) {
         auto *edit = new QKeySequenceEdit;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
         edit->setMaximumSequenceLength(1);
 #endif
-        form->addRow(label, edit);
+        if (optional) {
+            auto *row = new QHBoxLayout;
+            auto *clear = new QToolButton;
+            clear->setIcon(QApplication::style()->standardIcon(QStyle::SP_LineEditClearButton));
+            clear->setToolTip("Отключить транслитерацию по сочетанию клавиш");
+            clear->setAccessibleName(clear->toolTip());
+            connect(clear, &QToolButton::clicked, edit, &QKeySequenceEdit::clear);
+            row->addWidget(edit);
+            row->addWidget(clear);
+            form->addRow(label, row);
+        } else {
+            form->addRow(label, edit);
+        }
         return edit;
     };
     auto *word = shortcut("Исправить последнее слово");
     auto *selection = shortcut("Исправить выделенный текст");
     auto *letterCase = shortcut("Сменить регистр слова или выделения");
+    auto *translit = shortcut("Транслитерировать выделение", true);
+    translit->setToolTip("Сочетание необязательно. Кнопка справа удаляет его.");
     auto *doubleShift = new QCheckBox("Исправлять слово двойным нажатием Shift");
     doubleShift->setToolTip("Два коротких нажатия за 400 мс. В Wayland нужен модуль KeyFlip для Fcitx5.");
     form->addRow(doubleShift);
-    layout->addWidget(keys);
+    auto *autostart = new QCheckBox("Запускать KeyFlip при входе в систему");
+    general->addWidget(autostart);
+    general->addStretch();
 
-    auto *behavior = new QGroupBox("Обработка текста");
-    auto *checks = new QVBoxLayout(behavior);
+    auto *checks = page("Обработка текста");
     auto *cycle = new QCheckBox("Менять регистр по кругу");
     cycle->setToolTip("Если отключено, каждая строчная буква станет прописной, и наоборот.");
     auto *switchLayout = new QCheckBox("Переключать раскладку после исправления");
     auto *reselect = new QCheckBox("Сохранять выделение после обработки");
+    auto *undoSelection = new QCheckBox("Повтором команды отменять правку без выделения");
+    undoSelection->setToolTip("Если выделение пропало, повтор команды исправления выделения "
+                              "вернёт исходный текст при совпадении результата у курсора.");
     auto *punctuation = new QCheckBox("Уточнять точки и запятые в конце слова по словарю");
     punctuation->setToolTip("Только при исправлении слова вручную. Нужен русский словарь Hunspell.");
     auto *fcitx = new QCheckBox("Использовать Fcitx5 для недоступных полей");
-    fcitx->setToolTip("Нужен модуль KeyFlip для Fcitx5 и поддержка текста вокруг курсора в приложении.");
+    fcitx->setToolTip("Нужен модуль KeyFlip для Fcitx5. Обычно он получает текст вокруг курсора от приложения.");
+    auto *tracking = new QCheckBox("Отслеживать последнее слово через Fcitx5");
+    connect(fcitx, &QCheckBox::toggled, tracking, [tracking](bool enabled) {
+        tracking->setEnabled(enabled);
+        if (!enabled)
+            tracking->setChecked(false);
+    });
     auto *extraX11 = new QCheckBox("Пробовать в других приложениях X11 без AT-SPI");
     extraX11->setToolTip("Только для текстовых полей. KeyFlip проверяет выделение через буфер обмена. "
                          "В других окнах горячие клавиши могут вызвать постороннее действие.");
     checks->addWidget(cycle);
     checks->addWidget(switchLayout);
     checks->addWidget(reselect);
+    checks->addWidget(undoSelection);
     checks->addWidget(punctuation);
-    checks->addWidget(fcitx);
-    checks->addWidget(extraX11);
+    auto *fallback = new QGroupBox("Резервные способы ввода");
+    auto *methods = new QVBoxLayout(fallback);
+    methods->addWidget(fcitx);
+    methods->addWidget(tracking);
+    methods->addWidget(note("При отслеживании модуль хранит в памяти одно набираемое слово. "
+                            "Если приложение не пометило поле пароля, пароль тоже может попасть в память. "
+                            "Если курсор сместится, модуль может заменить другой текст."));
+    methods->addWidget(extraX11);
     extraX11->setVisible(QGuiApplication::platformName() == "xcb"
                          && qEnvironmentVariable("XDG_SESSION_TYPE") != "wayland");
-    layout->addWidget(behavior);
-    auto *autostart = new QCheckBox("Запускать KeyFlip при входе в систему");
-    layout->addWidget(autostart);
+    checks->addWidget(fallback);
+    checks->addStretch();
 
-    auto fill = [=](const Options &values) {
+    auto *apps = page("Исключения");
+    apps->addWidget(note("Укажите по одному идентификатору программы в строке. "
+                         "Чтобы добавить активную программу, щёлкните левой кнопкой "
+                         "по значку KeyFlip в трее и выберите «Исключить»."));
+    exclusions = new QPlainTextEdit;
+    exclusions->setAccessibleName("Исключённые программы");
+    exclusions->setPlaceholderText("Например, kate");
+    apps->addWidget(exclusions);
+
+    auto fill = [=, this](const Options &values) {
         word->setKeySequence(values.word);
         selection->setKeySequence(values.selection);
         letterCase->setKeySequence(values.letterCase);
+        translit->setKeySequence(values.translit);
         cycle->setChecked(values.cycle);
         switchLayout->setChecked(values.switchLayout);
         reselect->setChecked(values.reselect);
+        undoSelection->setChecked(values.undoSelection);
         autostart->setChecked(values.autostart);
         extraX11->setChecked(values.extraX11);
         punctuation->setChecked(values.punctuation);
         doubleShift->setChecked(values.doubleShift);
         fcitx->setChecked(values.fcitx);
+        tracking->setEnabled(values.fcitx);
+        tracking->setChecked(values.tracking);
+        exclusions->setPlainText(values.excluded.join('\n'));
     };
     fill(current);
 
@@ -289,15 +449,29 @@ void Ui::showSettings()
     buttons->button(Buttons::RestoreDefaults)->setText("По умолчанию");
     buttons->button(Buttons::Save)->setText("Сохранить");
     buttons->button(Buttons::Cancel)->setText("Отмена");
+    auto *diagnose = buttons->addButton("Диагностика…", Buttons::HelpRole);
+    connect(diagnose, &QPushButton::clicked, this, &Ui::showDiagnostics);
     layout->addWidget(buttons);
     connect(buttons->button(Buttons::RestoreDefaults), &QPushButton::clicked, window,
             [fill] { fill(Options{}); });
     connect(buttons, &Buttons::rejected, window, &QDialog::reject);
     connect(buttons, &Buttons::accepted, window, [=, this] {
-        Options next{word->keySequence(), selection->keySequence(), letterCase->keySequence(),
-                     cycle->isChecked(), switchLayout->isChecked(), reselect->isChecked(),
-                     autostart->isChecked(), extraX11->isChecked(), punctuation->isChecked(),
-                     doubleShift->isChecked(), fcitx->isChecked()};
+        Options next;
+        next.word = word->keySequence();
+        next.selection = selection->keySequence();
+        next.letterCase = letterCase->keySequence();
+        next.translit = translit->keySequence();
+        next.cycle = cycle->isChecked();
+        next.switchLayout = switchLayout->isChecked();
+        next.reselect = reselect->isChecked();
+        next.undoSelection = undoSelection->isChecked();
+        next.autostart = autostart->isChecked();
+        next.extraX11 = extraX11->isChecked();
+        next.punctuation = punctuation->isChecked();
+        next.doubleShift = doubleShift->isChecked();
+        next.fcitx = fcitx->isChecked();
+        next.tracking = next.fcitx && tracking->isChecked();
+        next.excluded = excludedApps(exclusions);
         const QString error = save(next);
         if (error.isEmpty())
             window->accept();

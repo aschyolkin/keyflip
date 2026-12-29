@@ -2,9 +2,16 @@
 
 #include <QHash>
 #include <QString>
+#include <QStringList>
 #include <chrono>
 
-enum class Command { Word, Selection, LetterCase };
+enum class Command { Word, Selection, LetterCase, Translit };
+inline bool selectionOnly(Command c) { return c == Command::Selection || c == Command::Translit; }
+inline Command parseCommand(const QString &action) {
+    if (action == "selection") return Command::Selection;
+    if (action == "translit") return Command::Translit;
+    return action == "case" ? Command::LetterCase : Command::Word;
+}
 enum class Language { Unknown, US, RU };
 
 struct Change {
@@ -18,6 +25,8 @@ public:
     Change layout(const QString &input, Language hint = Language::Unknown) const;
     Change word(const QString &input, Language hint, bool punctuation = true) const;
     static QString letterCase(const QString &input, bool cycle);
+    static QString transliterate(const QString &input);
+    static bool excluded(const QStringList &names, const QString &program);
     // Includes horizontal spacing after the word, never crosses a line break.
     static QString lastWord(const QString &prefix);
 

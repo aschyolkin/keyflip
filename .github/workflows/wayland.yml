@@ -1,6 +1,10 @@
 name: Plasma 6 Wayland
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
 
 permissions:
   contents: read

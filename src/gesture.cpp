@@ -19,7 +19,8 @@ struct ShiftMonitor::Impl {
         if (display)
             XCloseDisplay(display);
     }
-    void read(const std::function<void()> &callback, const std::function<void()> &moved) {
+    void read(const std::function<void()> &callback, const std::function<void()> &moved,
+              const std::function<void()> &clicked) {
         while (XPending(display)) {
             XEvent e;
             XNextEvent(display, &e);
@@ -30,6 +31,8 @@ struct ShiftMonitor::Impl {
             const int type = e.xcookie.evtype;
             const int key = type == XI_RawButtonPress ? 0 : event->detail;
             XFreeEventData(display, &e.xcookie);
+            if (type == XI_RawButtonPress && clicked)
+                clicked();
             if (key == 0 || (key != left && key != right)) {
                 if (moved && type != XI_RawKeyRelease) {
                     const KeySym sym = key ? XkbKeycodeToKeysym(display, key, 0, 0) : NoSymbol;
@@ -99,7 +102,7 @@ bool ShiftMonitor::enable(bool active)
     XFlush(display);
     p->poll = std::make_unique<QSocketNotifier>(ConnectionNumber(display), QSocketNotifier::Read);
     QObject::connect(p->poll.get(), &QSocketNotifier::activated, p->poll.get(), [this] {
-        d->read(tapped, moved);
+        d->read(tapped, moved, clicked);
     });
     d = std::move(p);
     return true;

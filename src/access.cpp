@@ -1,6 +1,7 @@
 #include <atspi/atspi.h>
 
 #include "access.h"
+#include <QFileInfo>
 
 #include <algorithm>
 #include <limits>
@@ -163,12 +164,15 @@ bool selectRange(AtspiText *text, Range range)
 }
 
 constexpr auto focusEvent = "object:state-changed:focused";
+constexpr auto textEvent = "object:text-changed";
 
 } // namespace
 
 struct Access::Impl {
     int init = atspi_init();
     Object<AtspiEventListener> listener;
+    Object<AtspiEventListener> mutation;
+    Node watched;
     Node hint, target, window;
     Object<AtspiText> text;
     Object<AtspiEditableText> editor;
@@ -215,6 +219,14 @@ struct Access::Impl {
             self.lost = true;
         g_boxed_free(ATSPI_TYPE_EVENT, event);
     }
+
+    static void changed(AtspiEvent *event, void *data)
+    {
+        auto &self = *static_cast<Impl *>(data);
+        if (event->source == self.watched.get())
+            ++self.generation;
+        g_boxed_free(ATSPI_TYPE_EVENT, event);
+    }
 };
 
 Access::Access() : d(std::make_unique<Impl>())
@@ -230,6 +242,7 @@ Access::Access() : d(std::make_unique<Impl>())
 
 Access::~Access()
 {
+    watchEdit(false);
     if (d->listener)
         atspi_event_listener_deregister(d->listener.get(), focusEvent, nullptr);
     const bool owner = d->init == 0;
@@ -300,6 +313,50 @@ QString Access::repeatKey() const
         return {};
     return QStringLiteral("atspi:%1:%2:%3")
         .arg(quintptr(d->target.get())).arg(d->generation).arg(d->range.end);
+}
+
+void Access::watchEdit(bool enable)
+{
+    if (d->mutation) {
+        atspi_event_listener_deregister(d->mutation.get(), textEvent, nullptr);
+        d->mutation.reset();
+        d->watched.reset();
+    }
+    if (!enable || !d->target || d->lost)
+        return;
+    Node app(atspi_accessible_get_application(d->target.get(), nullptr));
+    if (!app)
+        return;
+    d->mutation.reset(atspi_event_listener_new(Impl::changed, d.get(), nullptr));
+    if (d->mutation && atspi_event_listener_register_with_app(d->mutation.get(), textEvent,
+                                                              nullptr, app.get(), nullptr))
+        d->watched = retain(d->target.get());
+    else
+        d->mutation.reset();
+}
+
+bool Access::available() const
+{
+    return d->listener != nullptr;
+}
+
+QString Access::program() const
+{
+    auto *source = d->hint.get();
+    if (!source)
+        return {};
+    const auto pid = atspi_accessible_get_process_id(source, nullptr);
+    if (!pid)
+        return {};
+    return QFileInfo(QFileInfo(QStringLiteral("/proc/%1/exe").arg(pid)).symLinkTarget()).fileName();
+}
+
+QString Access::resultKey(const QString &replacement) const
+{
+    if (!d->target || d->lost || !d->isSelection || d->range.start < 0)
+        return {};
+    return QStringLiteral("atspi:%1:%2:%3")
+        .arg(quintptr(d->target.get())).arg(d->generation).arg(d->range.start + d->units(replacement));
 }
 
 bool Access::canReplace() const

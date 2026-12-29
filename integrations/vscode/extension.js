@@ -16,17 +16,49 @@ function invoke(args, input = '') {
     return result.stdout;
 }
 
-let last;
+const program = /cursor/i.test(vscode.env.appName) || /^cursor$/i.test(path.basename(process.execPath))
+    ? 'cursor' : 'code';
+
+function excluded(entries) {
+    return entries?.some(entry => {
+        const name = path.basename(entry.trim()).toLowerCase().replace(/\.desktop$/, '');
+        return name === program || name === vscode.env.appName.toLowerCase() ||
+            (name.split('.').length >= 3 && name.endsWith('.' + program));
+    });
+}
+
+let last, expiry;
+let focus = 0;
+function forget() {
+    clearTimeout(expiry);
+    last = undefined;
+}
+
+function focusChanged() {
+    focus++;
+    forget();
+}
+
 async function edit(action) {
     const editor = vscode.window.activeTextEditor;
+    const previous = last;
+    forget();
     if (!editor || !vscode.window.state.focused) return;
     if (editor.selections.length !== 1) throw new Error('Оставьте один курсор.');
     const doc = editor.document;
+    const version = doc.version;
+    const initialFocus = focus;
     const selection = editor.selection;
     const selected = !selection.isEmpty;
-    if ((action === 'word' && selected) || (action === 'selection' && !selected)) return;
+    const selectionOnly = action === 'selection' || action === 'translit';
+    const sameEdit = previous?.editor === editor && previous.document === doc &&
+        previous.version === version && previous.action === action && performance.now() < previous.until;
+    if (action === 'word' && selected) return;
     let range = selection;
-    if (!selected) {
+    if (selectionOnly && !selected) {
+        if (!sameEdit || doc.offsetAt(selection.active) !== previous.start + previous.output.length) return;
+        range = new vscode.Range(doc.positionAt(previous.start), selection.active);
+    } else if (!selected) {
         const caret = selection.active;
         const prefix = doc.lineAt(caret.line).text.slice(0, caret.character);
         let start = prefix.length;
@@ -38,25 +70,30 @@ async function edit(action) {
     }
     const input = doc.getText(range);
     const start = doc.offsetAt(range.start);
-    const version = doc.version;
+    const matches = sameEdit && previous.start === start && previous.output === input;
+    if (selectionOnly && !selected && !matches) return;
     const change = JSON.parse(invoke(['--editor', action], input));
-    if (action === 'word' && last?.editor === editor && last.version === version &&
-        last.start === start && last.output === input) {
-        change.text = last.input;
-        change.target = last.target === 'us' ? 'ru' : 'us';
+    if (excluded(change.excluded) || (selectionOnly && !selected && !change.undoSelection)) return;
+    if (matches && (action === 'word' || change.undoSelection)) {
+        change.text = previous.input;
+        if (action !== 'translit') change.target = previous.target === 'us' ? 'ru' : 'us';
     }
-    last = undefined;
     if (!change.text || change.text === input || doc.version !== version ||
         !editor.selection.isEqual(selection) || vscode.window.activeTextEditor !== editor ||
         !vscode.window.state.focused) return;
     const ok = await editor.edit(builder => builder.replace(range, change.text));
     if (!ok) throw new Error('Документ изменился. Замена отменена.');
-    if (editor !== vscode.window.activeTextEditor || !vscode.window.state.focused) return;
+    if (initialFocus !== focus || editor !== vscode.window.activeTextEditor || !vscode.window.state.focused ||
+        doc !== editor.document || doc.version !== version + 1) return;
     const end = doc.positionAt(start + change.text.length);
     if (doc.getText(new vscode.Range(range.start, end)) !== change.text) return;
-    editor.selection = new vscode.Selection(selected && change.reselect ? range.start : end, end);
-    if (action === 'word')
-        last = {editor, version: doc.version, start, input, output: change.text, target: change.target};
+    editor.selection = new vscode.Selection((selected || selectionOnly) && change.reselect ? range.start : end, end);
+    if (action === 'word' || (selectionOnly && change.undoSelection &&
+        input.length <= 4096 && change.text.length <= 4096)) {
+        last = {editor, document: doc, action, version: doc.version, start, input, output: change.text,
+            target: change.target, until: performance.now() + 60000};
+        expiry = setTimeout(forget, 60000);
+    }
     if (change.switchLayout) invoke(['--layout', change.target]);
 }
 
@@ -69,7 +106,7 @@ async function terminal(action) {
     if (!pid || vscode.window.activeTerminal !== term || !vscode.window.state.focused ||
         vscode.env.remoteName) throw new Error('Требуется локальная вкладка zsh.');
     try {
-        invoke(['--terminal', action, String(pid)]);
+        invoke(['--terminal', action, String(pid), program]);
     } catch {
         throw new Error('Откройте новую локальную вкладку zsh с подключённым keyflip.zsh.');
     }
@@ -77,10 +114,11 @@ async function terminal(action) {
 
 exports.activate = context => {
     let queue = Promise.resolve();
-    for (const action of ['word', 'selection', 'case']) {
+    for (const action of ['word', 'selection', 'case', 'translit']) {
         context.subscriptions.push(vscode.commands.registerCommand('keyflip.' + action, args => {
             const warn = error => { void vscode.window.showWarningMessage('KeyFlip: ' + error.message); };
             if (!vscode.window.state.focused) return;
+            if (args?.terminal || args?.field) focusChanged();
             if (args?.terminal) return terminal(action).catch(warn);
             // Search boxes and chat drafts are outside the TextEditor API.
             // Never use the active file as a substitute for the focused field.
@@ -90,10 +128,11 @@ exports.activate = context => {
                 return;
             }
             const editor = vscode.window.activeTextEditor;
+            const initialFocus = focus;
             const selection = editor?.selection;
             const version = editor?.document.version;
             queue = queue.then(() => {
-                if (!vscode.window.state.focused) return;
+                if (!vscode.window.state.focused || focus !== initialFocus) return;
                 if (editor && editor === vscode.window.activeTextEditor &&
                     editor.selection.isEqual(selection) &&
                     (editor.document.version === version ||
@@ -105,8 +144,11 @@ exports.activate = context => {
         }));
     }
     context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(event => {
-        if (last?.editor.document === event.document && last.version !== event.document.version)
-            last = undefined;
+        if (last?.document === event.document && last.version !== event.document.version) forget();
     }));
-    context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(() => { last = undefined; }));
+    context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(focusChanged));
+    context.subscriptions.push(vscode.window.onDidChangeWindowState(state => {
+        if (!state.focused) focusChanged();
+    }));
+    context.subscriptions.push({dispose: forget});
 };

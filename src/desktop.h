@@ -10,11 +10,18 @@ public:
     QString bind(const Options &options);
     void release();
     int focusedKonsole() const;
+    QString focusedProgram() const;
     Language current() const;
     QList<int> typingGroups() const;
     bool switchTo(Language target);
     std::function<void(Command)> trigger;
     Repeat repeat;
+    struct Selection {
+        QString key, original, result;
+        Language layout = Language::Unknown;
+        Command action = Command::Selection;
+    } selection;
+    void forget() { repeat.clear(); selection = {}; watchNavigation(false); }
     void watchNavigation(bool watch);
 
 private:

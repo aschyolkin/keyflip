@@ -398,6 +398,9 @@ std::optional<QString> dispatchIntegrated(Desktop &desktop, Command command, con
     Target t;
     pending.window = 0;
     const auto id = t.windowClass();
+    if (!options.excluded.isEmpty() && (id.isEmpty() ||
+        Transform::excluded(options.excluded, QString::fromUtf8(id))))
+        return QString();
     if (id == "freelens") {
         auto handled = sendToLensZsh(t.clientPid(t.window), [&] { return t.active(); },
                                      command, options, desktop.current());
@@ -411,20 +414,23 @@ std::optional<QString> dispatchIntegrated(Desktop &desktop, Command command, con
                                           "code-insiders", "com.microsoft.vscodeinsiders", "cursor"};
     if (!classes.contains(id))
         return std::nullopt;
-    const auto key = command == Command::Selection ? "Ctrl+Alt+Pause" :
+    const auto key = command == Command::Translit ? "Alt+Insert" :
+                     command == Command::Selection ? "Ctrl+Alt+Pause" :
                      command == Command::LetterCase ? "Shift+Alt+Pause" : "Alt+Pause";
     const QKeySequence binding(QString::fromLatin1(key));
-    if (binding == options.word || binding == options.selection || binding == options.letterCase)
+    if (binding == options.word || binding == options.selection || binding == options.letterCase
+        || binding == options.translit)
         return "Это сочетание зарезервировано для связи с расширением KeyFlip в VS Code и Cursor.";
     QElapsedTimer timer;
     timer.start();
     while (!t.released() && timer.elapsed() < 1000 && t.active())
         QThread::msleep(2);
     const auto alt = XKeysymToKeycode(t.display, XK_Alt_L);
-    const auto pause = XKeysymToKeycode(t.display, XK_Pause);
-    const auto mod = command == Command::Word ? 0 :
+    const auto action = XKeysymToKeycode(t.display, command == Command::Translit ? XK_Insert : XK_Pause);
+    const auto mod = command == Command::Word || command == Command::Translit ? 0 :
         XKeysymToKeycode(t.display, command == Command::Selection ? XK_Control_L : XK_Shift_L);
-    if (!alt || !pause || (!mod && command != Command::Word) || !t.released() || !t.active())
+    if (!alt || !action || (!mod && (command == Command::Selection || command == Command::LetterCase))
+        || !t.released() || !t.active())
         return QString();
     pending.window = t.window;
     pending.command = command;
@@ -432,8 +438,8 @@ std::optional<QString> dispatchIntegrated(Desktop &desktop, Command command, con
     XTestFakeKeyEvent(t.display, alt, True, 0);
     if (mod)
         XTestFakeKeyEvent(t.display, mod, True, 0);
-    XTestFakeKeyEvent(t.display, pause, True, 0);
-    XTestFakeKeyEvent(t.display, pause, False, 0);
+    XTestFakeKeyEvent(t.display, action, True, 0);
+    XTestFakeKeyEvent(t.display, action, False, 0);
     if (mod)
         XTestFakeKeyEvent(t.display, mod, False, 0);
     XTestFakeKeyEvent(t.display, alt, False, 0);
@@ -456,6 +462,11 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
     }
     if (!t.supported(readOnly, access != nullptr || codeField, options.extraX11))
         return std::nullopt;
+    if (!options.excluded.isEmpty()) {
+        const auto id = t.windowClass();
+        if (id.isEmpty() || Transform::excluded(options.excluded, QString::fromUtf8(id)))
+            return QString();
+    }
     const QString failed = "Не удалось подтвердить выделение. Проверьте текст и положение курсора.";
     if (!t.until([&] { return t.released(); }, 1200))
         return failed;
@@ -467,12 +478,12 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
     if (!access && (command != Command::Word || t.sameClient(XGetSelectionOwner(t.display, XA_PRIMARY)))) {
         // Chrome may retain PRIMARY after moving the cursor. An empty
         // selection never answers Copy, so keep this initial probe short.
-        input = backup.copy(command == Command::Selection ? 450 : 120);
+        input = backup.copy(selectionOnly(command) ? 450 : 120);
         if (command == Command::Word && !input.isEmpty())
             return QString();
     }
     const bool selected = !input.isEmpty();
-    if (!selected && command == Command::Selection)
+    if (!selected && selectionOnly(command))
         return QString();
     if (access && !access->stillFocused())
         return failed;
@@ -508,12 +519,20 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
     if (access && !selected)
         repeatKey = access->repeatKey();
     Change change;
-    if (command == Command::LetterCase)
+    const auto layout = desktop.current();
+    const auto selectionKey = selected && access ? access->repeatKey() : QString();
+    auto &saved = desktop.selection;
+    if (selectionOnly(command) && !selectionKey.isEmpty() && saved.key == selectionKey && saved.result == input)
+        change = {saved.original, saved.layout};
+    else if (command == Command::Translit)
+        change.text = Transform::transliterate(input);
+    else if (command == Command::LetterCase)
         change.text = Transform::letterCase(input, options.cycle);
     else if (!selected)
         change = desktop.repeat.next(transform, repeatKey, input, desktop.current(), options.punctuation);
     else
-        change = transform.layout(input, desktop.current());
+        change = transform.layout(input, layout);
+    saved = {};
     if (change.text == input) {
         if (wordSelected)
             t.press(XK_Right);
@@ -579,6 +598,12 @@ std::optional<QString> xedit(Desktop &desktop, Access *access, Command command,
     if (selected && options.reselect && change.text.size() <= 512
         && !change.text.contains('\n') && change.text.size() == change.text.toUcs4().size())
         t.press(XK_Left, XK_Shift_L, change.text.size());
+    if (access && selectionOnly(command) && options.undoSelection && t.active()
+        && input.size() <= 4096 && change.text.size() <= 4096) {
+        saved = {access->resultKey(change.text), input, change.text,
+                 command == Command::Selection ? layout : Language::Unknown, command};
+        desktop.watchNavigation(true);
+    }
     if (options.switchLayout && change.target != Language::Unknown && t.active()
         && !desktop.switchTo(change.target))
         return "Проверьте раскладки US и RU в KDE.";

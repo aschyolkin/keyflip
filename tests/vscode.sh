@@ -6,6 +6,8 @@ export ZDOTDIR="$HOME"
 unset KONSOLE_DBUS_SERVICE KONSOLE_DBUS_SESSION
 python3 integrations/package-vscode.py "$build/keyflip.vsix"
 setxkbmap -layout us,ru -option grp:ctrl_shift_toggle
+mkdir -p "$XDG_CONFIG_HOME"
+printf '[General]\nTranslit=Shift+F8\n' > "$XDG_CONFIG_HOME/keyfliprc"
 "$build/keyflip" 2>"$HOME/keyflip.log" &
 app=$!
 cleanup() { kill "$app" "${editor:-}" 2>/dev/null || true; wait "${editor:-}" 2>/dev/null || true; }
@@ -29,7 +31,7 @@ JSON
 printf 'test Ghbdtn' > "$HOME/keyfliptest.txt"
 env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH -u VSCODE_IPC_HOOK_CLI /usr/share/code/code --user-data-dir="$HOME/data" --extensions-dir="$HOME/extensions" --password-store=basic --disable-gpu --disable-telemetry --disable-workspace-trust --skip-welcome --skip-release-notes --new-window "$HOME/keyfliptest.txt" >"$HOME/code.log" 2>&1 &
 editor=$!
-for i in {1..120}; do
+for _ in {1..120}; do
   wid=$(xdotool search --onlyvisible --name 'keyfliptest.txt' |head -1 || true)
   [[ -n $wid ]] && break
   sleep .15
@@ -63,11 +65,34 @@ xdotool key ctrl+Pause
 check_file no-selection 'test Ghbdtn'
 xdotool key ctrl+a ctrl+Pause
 check_file selection 'еуые Привет'
+xdotool key ctrl+End ctrl+Pause
+check_file selection-undo 'test Ghbdtn'
+xdotool key ctrl+a ctrl+Pause
+check_file selection-again 'еуые Привет'
 xdotool key shift+Pause
 check_file case 'еуые привет'
 "$build/keyflip" --layout us
+xdotool key ctrl+a
+xdotool type 'shch j'
+xdotool key ctrl+a shift+F8
+check_file translit 'щ й'
+# Reverse transliteration would give "shch y". Restore the exact input.
+xdotool key ctrl+End shift+F8
+check_file translit-undo 'shch j'
+xdotool key ctrl+Home shift+F8
+check_file wrong-position 'shch j'
+printf '[General]\nTranslit=Shift+F8\nUndoSelection=false\nReselect=false\n' > "$XDG_CONFIG_HOME/keyfliprc"
+xdotool key ctrl+a shift+F8
+check_file translit-collapsed 'щ й'
+xdotool key shift+F8
+check_file undo-disabled 'щ й'
+printf '[General]\nExcluded=Code.desktop\n' > "$XDG_CONFIG_HOME/keyfliprc"
+xdotool key ctrl+End alt+Pause
+check_file direct-excluded 'щ й'
+printf '[General]\nTranslit=Shift+F8\n' > "$XDG_CONFIG_HOME/keyfliprc"
+"$build/keyflip" --layout us
 xdotool key ctrl+grave
-for i in {1..100}; do
+for _ in {1..100}; do
     if compgen -G "$XDG_RUNTIME_DIR/keyflip-zle-*" >/dev/null; then break; fi
     sleep .05
 done
@@ -75,7 +100,7 @@ compgen -G "$XDG_RUNTIME_DIR/keyflip-zle-*" >/dev/null
 xdotool type 'echo Ghbdtn'
 xdotool key --repeat 10 --repeat-delay 65 Pause
 sleep .9
-for n in {1..5}; do
+for _ in {1..5}; do
     printf '%s\n' 'echo Привет' 'echo Ghbdtn'
 done | diff -u - "$HOME/state"
 echo 'OK VS Code zsh Pause x10'

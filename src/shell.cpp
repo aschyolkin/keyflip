@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QDir>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QXmlStreamReader>
@@ -117,11 +118,14 @@ bool writeZle(int pid, const std::function<bool()> &focused, Command command,
         return false;
     struct stat info{};
     QByteArray token = command == Command::Selection ? "selection" : "word";
+    if (command == Command::Translit)
+        token = "translit";
     if (command == Command::LetterCase)
         token = options.cycle ? "case" : "invert";
     token += options.switchLayout ? " switch" : " keep";
     token += options.reselect ? " select" : " collapse";
-    token += current == Language::RU ? " ru\n" : " us\n";
+    token += current == Language::RU ? " ru" : " us";
+    token += options.undoSelection && selectionOnly(command) ? " undo\n" : "\n";
     const bool ok = fstat(fd, &info) == 0 && S_ISFIFO(info.st_mode) && info.st_uid == getuid()
         && !(info.st_mode & 0077) && focused()
         && write(fd, token.constData(), token.size()) == token.size();
@@ -175,7 +179,7 @@ QString sendToKonsole(int terminal, const std::function<bool()> &focused, Comman
             return {};
         return "В активной вкладке нет обработчика KeyFlip. После подключения keyflip.zsh откройте новую вкладку zsh.";
     }
-    if (command == Command::Selection)
+    if (selectionOnly(command))
         return "В строке запроса используйте исправление слова без выделения.";
     if (access.terminalPid() != terminal)
         access.focus(true, terminal);
@@ -236,19 +240,21 @@ QString sendToKonsole(int terminal, const std::function<bool()> &focused, Comman
 
 int terminalCommand(const QStringList &arguments)
 {
-    if (arguments.size() != 4)
+    if (arguments.size() != 4 && arguments.size() != 5)
         return 2;
     const auto op = arguments.at(2);
     const int pid = arguments.at(3).toInt();
-    if (pid <= 0 || (op != "word" && op != "selection" && op != "case"))
+    if (pid <= 0 || (op != "word" && op != "selection" && op != "case" && op != "translit"))
         return 2;
-    const auto command = op == "word" ? Command::Word :
-        op == "selection" ? Command::Selection : Command::LetterCase;
+    const auto command = parseCommand(op);
+    const auto options = readOptions();
+    if (Transform::excluded(options.excluded, arguments.value(4, "code")))
+        return 0;
     const auto isShell = [pid] {
         QFile comm("/proc/" + QString::number(pid) + "/comm");
         return comm.open(QIODevice::ReadOnly) && comm.readLine().trimmed() == "zsh";
     };
-    return writeZle(pid, isShell, command, readOptions(), filterLayout()) ? 0 : 1;
+    return writeZle(pid, isShell, command, options, filterLayout()) ? 0 : 1;
 }
 
 // Input and output use pipes so command contents never appear in argv.
@@ -276,7 +282,9 @@ int filterText(const QStringList &arguments)
         } else {
             change = Transform().layout(text, language);
         }
-    } else if (op == "case" || op == "invert")
+    } else if (op == "translit")
+        change.text = Transform::transliterate(text);
+    else if (op == "case" || op == "invert")
         change.text = Transform::letterCase(text, editor ? options.cycle : op == "case");
     else
         return 2;
@@ -285,7 +293,9 @@ int filterText(const QStringList &arguments)
             {"text", change.text},
             {"target", change.target == Language::RU ? "ru" : "us"},
             {"switchLayout", options.switchLayout && change.target != Language::Unknown},
-            {"reselect", options.reselect}
+            {"reselect", options.reselect},
+            {"undoSelection", options.undoSelection},
+            {"excluded", QJsonArray::fromStringList(options.excluded)}
         }).toJson(QJsonDocument::Compact);
         return output.write(bytes) == bytes.size() && output.flush() ? 0 : 1;
     }

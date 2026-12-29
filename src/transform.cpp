@@ -128,6 +128,99 @@ void Repeat::remember(const QString &context, const QString &input, const Change
     saved = std::chrono::steady_clock::now();
 }
 
+bool Transform::excluded(const QStringList &names, const QString &program)
+{
+    const auto normalize = [](QString name) {
+        name = name.trimmed().section('/', -1).toLower();
+        if (name.endsWith(".desktop"))
+            name.chop(8);
+        return name;
+    };
+    const auto id = normalize(program);
+    if (id.isEmpty())
+        return false;
+    for (const auto &entry : names) {
+        const auto candidate = normalize(entry);
+        if (candidate == id)
+            return true;
+        // A short WM_CLASS may also be reported as a reverse-DNS desktop ID.
+        if ((id.count('.') >= 2 && !candidate.contains('.') && id.section('.', -1) == candidate)
+            || (candidate.count('.') >= 2 && !id.contains('.') && candidate.section('.', -1) == id))
+            return true;
+    }
+    return false;
+}
+
+QString Transform::transliterate(const QString &input)
+{
+    // Choose a single direction for the selection, preserving the other script.
+    static const QString letters = QStringLiteral("абвгдеёжзийклмнопрстуфхцчшщъыьэюя");
+    static const QStringList latin = {
+        "a","b","v","g","d","e","yo","zh","z","i","y","k","l","m","n","o","p",
+        "r","s","t","u","f","kh","ts","ch","sh","shch","''","y","'","e","yu","ya"
+    };
+    int balance = 0;
+    bool firstRussian = false, started = false;
+    for (auto c : input) {
+        const bool ru = letters.contains(c.toLower());
+        if (!ru && !(c.toLower() >= 'a' && c.toLower() <= 'z'))
+            continue;
+        if (!started)
+            firstRussian = ru;
+        started = true;
+        balance += ru ? 1 : -1;
+    }
+    if (!started)
+        return input;
+    const bool toLatin = balance > 0 || (balance == 0 && firstRussian);
+    QString result;
+    for (int i = 0; i < input.size();) {
+        const auto c = input.at(i);
+        if (toLatin) {
+            const auto idx = letters.indexOf(c.toLower());
+            if (idx < 0) {
+                result += c;
+            } else {
+                auto piece = latin.at(idx);
+                if (c.isUpper()) {
+                    if ((i + 1 < input.size() && input.at(i + 1).isUpper()) ||
+                        (i > 0 && input.at(i - 1).isUpper() &&
+                         (i + 1 == input.size() || !input.at(i + 1).isLower())))
+                        piece = piece.toUpper();
+                    else
+                        piece[0] = piece.at(0).toUpper();
+                }
+                result += piece;
+            }
+            ++i;
+            continue;
+        }
+        // Longest match first. Apostrophes outside a word are punctuation.
+        int consumed = 0;
+        QChar replacement;
+        for (int n = qMin(4, int(input.size()) - i); n > 0; --n) {
+            const auto part = input.mid(i, n).toLower();
+            if (part.startsWith('\'') && (i == 0 || !input.at(i - 1).isLetter()))
+                continue;
+            const auto idx = latin.indexOf(part);
+            if (part == "y") {
+                const bool afterVowel = i > 0 && QStringLiteral("aeiou").contains(input.at(i - 1).toLower());
+                replacement = afterVowel ? QChar(u'й') : QChar(u'ы');
+            } else if (part == "j" || part == "h" || part == "sch")
+                replacement = part == "j" ? QChar(u'й') : part == "h" ? QChar(u'х') : QChar(u'щ');
+            else if (idx >= 0)
+                replacement = letters.at(idx);
+            else
+                continue;
+            consumed = n;
+            break;
+        }
+        result += !consumed ? c : c.isUpper() ? replacement.toUpper() : replacement;
+        i += consumed ? consumed : 1;
+    }
+    return result;
+}
+
 QString Transform::letterCase(const QString &input, bool cycle)
 {
     if (!cycle) {

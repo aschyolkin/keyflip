@@ -18,6 +18,10 @@ public:
     bool stillFocused();
     bool canReplace() const;
     QString repeatKey() const;
+    QString resultKey(const QString &replacement) const;
+    QString program() const;
+    bool available() const;
+    void watchEdit(bool enable);
 
     // Pass the QString::size() of the suffix returned from before().
     QString before(int maxChars);

@@ -24,6 +24,9 @@ InputBridge::InputBridge(Desktop &desktop) : desktop(desktop),
 
 void InputBridge::configure(const Options &options, bool enabled)
 {
+    tracking = enabled && options.fcitx && options.tracking;
+    undoSelection = enabled && options.undoSelection;
+    excluded = options.excluded;
     listen = enabled && options.doubleShift && (QGuiApplication::platformName() != "xcb" ||
         qEnvironmentVariable("XDG_SESSION_TYPE") == "wayland");
     arm();
@@ -31,9 +34,30 @@ void InputBridge::configure(const Options &options, bool enabled)
 
 void InputBridge::arm()
 {
+    auto config = request("Configure");
+    config << tracking << undoSelection << excluded;
+    QDBusConnection::sessionBus().asyncCall(config, 500);
     auto message = request("Listen");
     message << listen;
     QDBusConnection::sessionBus().asyncCall(message, 500);
+}
+
+QString InputBridge::program() const
+{
+    QDBusReply<QString> reply = QDBusConnection::sessionBus().call(request("Program"), QDBus::Block, 180);
+    return reply.isValid() ? reply.value() : QString();
+}
+
+QString InputBridge::status() const
+{
+    QDBusReply<int> version = QDBusConnection::sessionBus().call(request("Version"), QDBus::Block, 300);
+    if (!version.isValid()) {
+        if (version.error().type() == QDBusError::UnknownMethod)
+            return QStringLiteral("старая версия модуля, перезапустите Fcitx5");
+        return QStringLiteral("модуль не отвечает");
+    }
+    return version.value() == 4 ? QStringLiteral("модуль подключён") :
+        QStringLiteral("версия модуля несовместима");
 }
 
 void InputBridge::onDoubleShift()
@@ -48,7 +72,8 @@ std::optional<QString> InputBridge::edit(Command command, const Options &options
         return std::nullopt;
     auto message = request("Edit");
     message << (command == Command::Word ? QStringLiteral("word") :
-                command == Command::Selection ? QStringLiteral("selection") : QStringLiteral("case"))
+                command == Command::Selection ? QStringLiteral("selection") :
+                command == Command::Translit ? QStringLiteral("translit") : QStringLiteral("case"))
             << (desktop.current() == Language::RU) << options.punctuation << options.cycle;
     QDBusReply<QString> reply = QDBusConnection::sessionBus().call(message, QDBus::Block, 700);
     if (!reply.isValid()) {
@@ -58,6 +83,8 @@ std::optional<QString> InputBridge::edit(Command command, const Options &options
         return QStringLiteral("Нет подтверждения от Fcitx5. Проверьте текст.");
     }
     const auto result = reply.value();
+    if (result == "unsafe")
+        return QStringLiteral("Не удалось подтвердить выделение целиком. Выделите меньший фрагмент.");
     if (result == "unavailable")
         return QStringLiteral("Fcitx5 не получил текст для безопасной замены.");
     if (options.switchLayout && (result == "ru" || result == "us") &&

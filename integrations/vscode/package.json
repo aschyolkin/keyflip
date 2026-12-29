@@ -3,7 +3,7 @@
   "publisher": "keyflip-local",
   "displayName": "KeyFlip",
   "description": "Ручное исправление раскладки US/RU в редакторе и zsh.",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -29,6 +29,10 @@
       {
         "command": "keyflip.case",
         "title": "KeyFlip: Сменить регистр"
+      },
+      {
+        "command": "keyflip.translit",
+        "title": "KeyFlip: Транслитерировать выделение"
       }
     ],
     "keybindings": [
@@ -72,6 +76,19 @@
         }
       },
       {
+        "key": "alt+insert",
+        "command": "keyflip.translit",
+        "when": "editorTextFocus && !editorReadonly && !inChatInput && !isInEmbeddedEditor"
+      },
+      {
+        "key": "alt+insert",
+        "command": "keyflip.translit",
+        "when": "terminalFocus",
+        "args": {
+          "terminal": true
+        }
+      },
+      {
         "key": "alt+pausebreak",
         "command": "keyflip.word",
         "args": {
@@ -90,6 +107,14 @@
       {
         "key": "shift+alt+pausebreak",
         "command": "keyflip.case",
+        "args": {
+          "field": true
+        },
+        "when": "!terminalFocus && ((!editorTextFocus && (inputFocus || composerFocused || chatInputHasFocus || webviewFocus)) || inChatInput || isInEmbeddedEditor)"
+      },
+      {
+        "key": "alt+insert",
+        "command": "keyflip.translit",
         "args": {
           "field": true
         },

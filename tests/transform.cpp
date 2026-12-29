@@ -16,6 +16,20 @@ int main(int argc, char **argv)
         }
     };
     check(t.layout("Ghbdtn? rfr ltkf&").text, "Привет, как дела?");
+    check(t.transliterate("Привет, мир! 👋"), "Privet, mir! 👋");
+    check(t.transliterate("Privet, mir! 👋"), "Привет, мир! 👋");
+    check(t.transliterate("Ёж, Щука, ШЁЛК"), "Yozh, Shchuka, SHYOLK");
+    check(t.transliterate("Yozh, Shchuka, SHYOLK"), "Ёж, Щука, ШЁЛК");
+    check(t.transliterate("Йога, юла, я, объект"), "Yoga, yula, ya, ob''ekt");
+    check(t.transliterate("Moy syn"), "Мой сын");
+    check(t.transliterate(""), "");
+    check(t.transliterate("42 - 😃"), "42 - 😃");
+    if (!Transform::excluded({"Kate"}, "org.kde.kate.desktop") ||
+        !Transform::excluded({"/usr/bin/konsole"}, "Konsole") ||
+        Transform::excluded({"App"}, "OtherApp") ||
+        Transform::excluded({"org.test.App"}, "org.other.App") ||
+        Transform::excluded({"kate"}, ""))
+        ++failures;
     check(t.layout("Привет, как дела?").text, "Ghbdtn? rfr ltkf&");
     check(t.layout("руддщ\nцщкдв").text, "hello\nworld");
     check(t.layout("~\u0060[];',.").text, "Ёёхъжэбю");

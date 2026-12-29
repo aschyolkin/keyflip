@@ -47,6 +47,7 @@ public:
     bool enable(bool active);
     std::function<void()> tapped;
     std::function<void()> moved;
+    std::function<void()> clicked;
 private:
     struct Impl;
     std::unique_ptr<Impl> d;

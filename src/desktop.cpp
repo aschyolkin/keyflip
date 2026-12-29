@@ -13,7 +13,7 @@
 #include <X11/Xutil.h>
 
 namespace {
-using Shortcuts = std::array<QKeySequence, 3>;
+using Shortcuts = std::array<QKeySequence, 4>;
 const char service[] = "org.kde.keyboard";
 const char path[] = "/Layouts";
 const char interface[] = "org.kde.KeyboardLayouts";
@@ -80,18 +80,20 @@ Layouts layouts(Display *display)
 struct Desktop::Impl {
     Display *display = QGuiApplication::platformName() == "xcb" &&
         qEnvironmentVariable("XDG_SESSION_TYPE") != "wayland" ? XOpenDisplay(nullptr) : nullptr;
-    std::array<QAction *, 3> actions{};
+    std::array<QAction *, 4> actions{};
     Shortcuts bound{};
     ~Impl() { if (display) XCloseDisplay(display); }
 };
 
 Desktop::Desktop() : d(std::make_unique<Impl>())
 {
-    const char *names[] = {"word", "selection", "case"};
-    const char *texts[] = {"Исправить слово", "Исправить выделение", "Сменить регистр"};
-    for (int i = 0; i < 3; ++i) {
+    const char *names[] = {"word", "selection", "case", "translit"};
+    const char *texts[] = {"Исправить слово", "Исправить выделение", "Сменить регистр",
+                           "Транслитерировать выделение"};
+    for (size_t i = 0; i < d->actions.size(); ++i) {
         auto *action = d->actions[i] = new QAction(QString::fromUtf8(texts[i]), this);
         action->setObjectName(names[i]);
+        action->setAutoRepeat(false);
         connect(action, &QAction::triggered, this, [this, i] {
             if (trigger)
                 trigger(static_cast<Command>(i));
@@ -102,9 +104,11 @@ Desktop::~Desktop() = default;
 
 void Desktop::watchNavigation(bool watch)
 {
+    if (!d->display)
+        return;
     // A clipboard-only edit has no AT-SPI field identity or absolute cursor.
     // Discard the pair on navigation, even within the same X window.
-    navigation.moved = [this] { repeat.clear(); };
+    navigation.moved = [this] { repeat.clear(); selection = {}; };
     if (!navigation.enable(watch))
         repeat.clear();
 }
@@ -119,7 +123,7 @@ void Desktop::release()
 
 QString Desktop::bind(const Options &options)
 {
-    const Shortcuts next{options.word, options.selection, options.letterCase};
+    const Shortcuts next{options.word, options.selection, options.letterCase, options.translit};
     auto *manager = KGlobalAccel::self();
     if (d->bound == next)
         return {};
@@ -146,6 +150,23 @@ QString Desktop::bind(const Options &options)
         }
     }
     return error;
+}
+
+QString Desktop::focusedProgram() const
+{
+    auto *display = d->display;
+    if (!display)
+        return {};
+    Window window{};
+    int revert;
+    XGetInputFocus(display, &window, &revert);
+    XClassHint hint{};
+    if (window <= PointerRoot || !XGetClassHint(display, window, &hint))
+        return {};
+    const auto id = QString::fromLocal8Bit(hint.res_class ? hint.res_class : hint.res_name);
+    XFree(hint.res_class);
+    XFree(hint.res_name);
+    return id;
 }
 
 // A Konsole started before AT-SPI activation may have no accessible tree.

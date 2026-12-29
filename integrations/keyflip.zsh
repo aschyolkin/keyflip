@@ -13,11 +13,12 @@ autoload -Uz add-zle-hook-widget
 
 _keyflip_forget() {
     unset _keyflip_previous _keyflip_current _keyflip_start _keyflip_cursor _keyflip_target
+    unset _keyflip_op _keyflip_time
 }
 
 _keyflip_check_repeat() {
     [[ -n ${_keyflip_current:-} ]] || return 0
-    if (( CURSOR != _keyflip_cursor || REGION_ACTIVE )) ||
+    if (( CURSOR != _keyflip_cursor || (REGION_ACTIVE && (_keyflip_start != MARK || ${#_keyflip_current} != CURSOR - MARK)) )) ||
         [[ ${BUFFER[_keyflip_start+1,_keyflip_start+${#_keyflip_current}]} != "$_keyflip_current" ]]; then
         _keyflip_forget
     fi
@@ -31,14 +32,23 @@ _keyflip_apply() {
     local op=$1 flags=$2 keep=$3 part result stem target
     local -i begin end selected=0
     local -a args
-    [[ $op == word ]] || _keyflip_forget
+    local -i undo=0
+    [[ $op == (selection|translit) && ${5:-} == undo ]] && undo=1
+    if [[ $op != "${_keyflip_op:-}" || ( $op != word && $undo == 0 ) ]] || (( SECONDS - ${_keyflip_time:-0} > 60 )); then
+        _keyflip_forget
+    fi
     if (( REGION_ACTIVE == 1 && MARK != CURSOR )); then
         [[ $op == word ]] && return 0
         (( begin = MARK < CURSOR ? MARK : CURSOR ))
         (( end = MARK > CURSOR ? MARK : CURSOR ))
         selected=1
+    elif [[ $op == (selection|translit) ]]; then
+        (( undo && ${+_keyflip_current} && CURSOR == _keyflip_cursor )) || return 0
+        begin=$_keyflip_start
+        end=$CURSOR
+        [[ ${BUFFER[begin+1,end]} == "$_keyflip_current" ]] || { _keyflip_forget; return 0; }
+        selected=1
     else
-        [[ $op == selection ]] && return 0
         stem=${LBUFFER%%[[:blank:]]#}
         [[ -n $stem ]] || return 0
         part=${stem##*[[:space:]]}
@@ -46,13 +56,14 @@ _keyflip_apply() {
         (( end = ${#stem}, begin = end - ${#part} ))
     fi
     part=${BUFFER[begin+1,end]}
-    if [[ $op == word && -n ${_keyflip_current:-} && $part == "$_keyflip_current" ]] &&
+    if [[ -n ${_keyflip_current:-} && $part == "$_keyflip_current" ]] &&
         (( begin == _keyflip_start && CURSOR == _keyflip_cursor )); then
         # A second conversion is ambiguous for mixed alphabets and punctuation.
         # Swap the exact pair while the same word is still under the caret.
         result=$_keyflip_previous
         [[ $_keyflip_target == us ]] && target=ru || target=us
-        if [[ $flags == switch ]]; then
+        (( undo )) && target=$_keyflip_target
+        if [[ $flags == switch && $op != translit ]]; then
             command "$_keyflip_bin" --layout "$target" || return 1
         fi
     else
@@ -78,19 +89,24 @@ _keyflip_apply() {
         [[ $keep == collapse ]] && REGION_ACTIVE=0 || REGION_ACTIVE=1
     else
         CURSOR=$((position + ${#result} - ${#part}))
-        if [[ $op == word ]]; then
-            typeset -g _keyflip_previous="$part" _keyflip_current="$result" _keyflip_target="$target"
-            typeset -gi _keyflip_start=$begin _keyflip_cursor=$CURSOR
-        fi
+    fi
+    if [[ $op == word ]] || (( undo && ${#part} <= 4096 && ${#result} <= 4096 )); then
+        (( undo )) && target=${4:-us}
+        typeset -g _keyflip_op="$op"
+        typeset -gi _keyflip_time=$SECONDS
+        typeset -g _keyflip_previous="$part" _keyflip_current="$result" _keyflip_target="$target"
+        typeset -gi _keyflip_start=$begin _keyflip_cursor=$CURSOR
+    else
+        _keyflip_forget
     fi
 }
 
 _keyflip_receive() {
-    local op flags keep layout
-    read -r -u "$1" op flags keep layout || return
+    local op flags keep layout reverse
+    read -r -u "$1" op flags keep layout reverse || return
     case $op in
-        word|selection|case|invert)
-            _keyflip_apply "$op" "$flags" "$keep" "$layout" ||
+        word|selection|case|invert|translit)
+            _keyflip_apply "$op" "$flags" "$keep" "$layout" "$reverse" ||
                 zle -M "KeyFlip: проверьте доступность раскладок US и RU."
             ;;
     esac

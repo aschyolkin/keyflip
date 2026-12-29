@@ -2,7 +2,7 @@
 
 [Русский](README.md) · **English**
 
-Fix text you already typed in the wrong keyboard layout on KDE Plasma. KeyFlip maps standard US QWERTY and Russian ЙЦУКЕН keys in both directions. Version 0.3.0 is experimental. Plasma 5 on X11 has the broadest test coverage.
+Fix text you already typed in the wrong keyboard layout on KDE Plasma. KeyFlip maps standard US QWERTY and Russian ЙЦУКЕН keys in both directions. Version 0.4.0 is experimental. Plasma 5 on X11 has the broadest test coverage.
 
 Typed `test Ghbdtn`? Press **Pause** to get `test Привет`. Press it again to get `test Ghbdtn` back. By default KeyFlip also switches the active keyboard layout so you can keep typing.
 
@@ -14,9 +14,9 @@ Typed `test Ghbdtn`? Press **Pause** to get `test Привет`. Press it again 
 
 Under **Releases → Assets**, download the package for your distribution and `SHA256SUMS`. Ubuntu and Debian have separate DEB files. Run `sha256sum --check --ignore-missing SHA256SUMS` in the download directory and check that your file passed. You can download release files without a GitHub account.
 
-After the current commit on `main` passes the package checks, GitHub Actions publishes the same files to Releases and GitHub Packages. Each new CMake version gets a tag such as `v0.3.0`. Later builds of that version are marked **Pre-release**. To download all four packages and checksums from GitHub Packages, run `oras pull ghcr.io/aschyolkin/keyflip:latest`. Use `:main` for the latest build of the branch.
+After the current commit on `main` passes the package checks, GitHub Actions publishes the same files to Releases and GitHub Packages. Each new CMake version gets a tag such as `v0.4.0`. Later builds of that version are marked **Pre-release**. To download all four packages and checksums from GitHub Packages, run `oras pull ghcr.io/aschyolkin/keyflip:latest`. Use `:main` for the latest build of the branch.
 
-To pin a specific version, use a tag such as `oras pull ghcr.io/aschyolkin/keyflip:v0.3.0`. The package is public. Only Actions artifacts require a GitHub login. To use one, choose a successful **Packages** run and extract the archive for your distribution under **Artifacts**. All packages target x86_64. Run `sha256sum --check ./*.sha256` in the extracted directory before installing.
+To pin a specific version, use a tag such as `oras pull ghcr.io/aschyolkin/keyflip:v0.4.0`. The package is public. Only Actions artifacts require a GitHub login. To use one, choose a successful **Packages** run and extract the archive for your distribution under **Artifacts**. All packages target x86_64. Run `sha256sum --check ./*.sha256` in the extracted directory before installing.
 
 | System | Artifact | Install from the extracted directory |
 | --- | --- | --- |
@@ -34,6 +34,7 @@ Start KeyFlip from the KDE application menu. Right-click its tray icon and check
 | `Pause` | Fix the last word to the left of the caret | `руддщ` → `hello` |
 | `Ctrl+Pause` | Convert the selected text | `Ghbdtn vbh` → `Привет мир` |
 | `Shift+Pause` | Change the case of the selection or the last word | `hello` → `HELLO` |
+| Unassigned | Transliterate selected text | `Привет` → `Privet` |
 
 To fix a word in the middle of a sentence, select it and press `Ctrl+Pause`. Use this shortcut whenever you have a selection. KeyFlip preserves trailing spaces and tabs. Whitespace separates words, so adjacent punctuation can change too.
 
@@ -45,11 +46,26 @@ To fix a word in the middle of a sentence, select it and press `Ctrl+Pause`. Use
 
 KeyFlip remembers one pair of word variants for repeated presses. In regular fields the pair is valid for up to one minute when the text and position match. Clipboard-only X11 fields have limited identity information. Navigation keys and clicks invalidate the cached pair, but programmatic changes within a window can go undetected.
 
-## New in 0.3.0
+## New in 0.4.0
+
+- **Undo a selection correction.** Press `Ctrl+Pause` again, even if the selection disappeared. KeyFlip checks the result and caret position. It keeps one pair of fragments in memory, up to 4096 characters each in regular fields. Undo is available for up to a minute in AT-SPI, the editor extension and zsh, or 10 seconds in Fcitx5. The zsh widget also clears its state on line changes or completion. Clipboard-only X11 fields need the selection to remain active. Disable this option under “Обработка текста” if desired.
+- **Transliterate a selection.** Assign a free shortcut such as `F8` under “Основные”. Select `Привет` and press the shortcut to get `Privet`. The keyboard layout stays unchanged. The predominant alphabet determines the direction. Reverse transliteration is ambiguous, so repeating the command restores the original where possible.
+- **Application exclusions.** Left-click the tray icon and choose “Исключить” next to the application name. Use the same menu to remove an exclusion. The “Исключения” tab accepts one identifier per line, such as `kate` or `org.kde.kate`. If exclusions are configured and the application cannot be identified, KeyFlip skips the command.
+- **Diagnostics.** The tray menu and settings show the version, session type, layout, AT-SPI status and Fcitx5 module availability. Diagnostics contain no typed text.
+
+### Fcitx5 text safety
+
+KeyFlip skips stale and potentially truncated selections. With a direct D-Bus client it splits long results at UTF-8 boundaries. On the native Wayland protocol it rejects results larger than 4000 bytes before deleting anything. Try a smaller selection in that case.
+
+**The optional last-word buffer is off by default.** Enable the Fcitx5 fallback first, then “Отслеживать последнее слово через Fcitx5”. In fields without surrounding text, the module keeps one word in memory for up to 10 seconds after the last key, limited to 64 simple US/Russian characters including trailing spaces. It handles Backspace, focus loss and reported cursor moves. Only a manual word command sends Backspace events and the replacement. Without confirmation from the client a second correction requires new input.
+
+If the application does not report a mouse click, the replacement may affect the wrong position. An unmarked password can enter the buffer. Leave tracking off when handling secrets. Test on a sample line first.
+
+### Other features
 
 - **Trailing periods and commas.** When you request a word conversion, KeyFlip can check Russian headwords in the system Hunspell `ru_RU.dic` file. For example, `ghbdtn,` becomes `привет,` and `rke,` becomes `клуб`. The longest match wins. Unknown words and missing dictionaries use literal key mapping. Selections always use literal mapping. This option can be disabled.
 - **Double Shift** is optional. Two complete taps within 400 ms trigger a word correction. X11 uses XInput2. Wayland requires the KeyFlip module for Fcitx5 and a client that forwards Shift events.
-- **Fcitx5 fallback** is disabled by default. Install Fcitx5, select it in KDE input method settings, restart the session if required and check that the KeyFlip module is loaded. Enable the fallback in KeyFlip settings. The client must provide surrounding text. Password, sensitive and terminal contexts and active preedit are skipped. The module cannot confirm the edit in the client or restore a selection. Try it on sample text first.
+- **Fcitx5 fallback** is disabled by default. Install Fcitx5, select it in KDE input method settings, restart the session if required and check that the KeyFlip module is loaded. Enable the fallback in KeyFlip settings. The default mode requires the client to provide surrounding text. Password, sensitive and terminal contexts and active preedit are skipped. The module cannot confirm the edit in the client or restore a selection. Try it on sample text first.
 - KeyFlip needs no access to `/dev/input` or `/dev/uinput`. Double Shift detection and invalidating clipboard-only repeats on X11 use key and mouse events. Keys are not logged.
 
 ## Installation
@@ -114,22 +130,26 @@ Integration tests ran in isolated X11 sessions under Xvfb on Ubuntu 24.04 with Q
 | Application | Verified behavior | Requirements |
 | --- | --- | --- |
 | Plasma 5.27.12, Kickoff | Application launcher search, repeated Pause, selection and case, with and without AT-SPI | Standard KDE application launcher |
-| Qt 5 QLineEdit | All three actions, trailing spaces, emoji before the word, password field skipped | AT-SPI |
+| Qt 5 QLineEdit | All four actions, undo after selection collapse, exclusions, trailing spaces, emoji before the word, password field skipped | AT-SPI |
 | Kate 23.08.5 | Word, selection and case in a document | X11 |
 | Konsole 23.08.5, zsh 5.9 | Command line, 10 consecutive Pause presses, terminal started before KeyFlip | `--zsh` |
 | Konsole 23.08.5, Codex 0.180.0, OpenCode 2.6.6, Claude Code 2.1.334 | Prompt word, repeated press, layout and case changes | AT-SPI, D-Bus |
-| Google Chrome 159 | All three actions in HTML input, textarea and contenteditable on a test page. Password input stayed unchanged | X11 |
+| Google Chrome 159 | The three default shortcuts in HTML input, textarea and contenteditable on a test page. Password input stayed unchanged | X11 |
 | LibreOffice Writer 24.2.7 | Plain document text, reverse conversion, case, Ctrl+Pause without a selection | X11 |
-| VS Code 1.149.1 | All three actions, undo and repeated presses in a file with one caret. 10 Pause presses in integrated local zsh | `--code`, plus `--zsh` for the terminal |
-| Cursor 1.7.54 | Pause in a file and local zsh. All three actions in Find and a chat draft | `--cursor`, plus `--zsh` for the terminal |
+| VS Code 1.149.1 | Transliteration, undo after selection collapse, exclusions and repeated presses in a file with one caret. 10 Pause presses in integrated local zsh | `--code`, plus `--zsh` for the terminal |
+| Cursor 1.7.54 | Pause in a file and local zsh. The three default shortcuts in Find and a chat draft | `--cursor`, plus `--zsh` for the terminal |
 | FreeLens 2.1.0 | Catalog search, local zsh, focus returning from the terminal to search | `--zsh` for the terminal |
-| Tk Entry | All three actions and invalidation of the last correction when switching fields in one window | Optional X11 mode |
+| Tk Entry | The three default shortcuts and invalidation of the last correction when switching fields in one window | Optional X11 mode |
 
-Tests also verified clipboard text preservation with Klipper in Chrome and Writer, and HTML clipboard preservation in Chrome. Virtual KWin Wayland 5.27 and 6.3.6 sessions verified D-Bus layout switching and the `--switch` filter. An isolated Fcitx5 client verified ten consecutive swaps, selection changes, double Shift, focus loss and skipping protected fields. The Qt 5 field test also verifies ten presses on an ambiguous word and double Shift. Plasma 6 application coverage remains limited. On Wayland, KeyFlip uses AT-SPI for text access and KWin over D-Bus for layout switching. The X11 fallback is disabled there. Some fields, especially webviews and custom editors, may be inaccessible.
+Tests also verified clipboard text preservation with Klipper in Chrome and Writer, and HTML clipboard preservation in Chrome. Virtual KWin Wayland 5.27 and 6.3.6 sessions verified D-Bus layout switching and the `--switch` filter. An isolated Fcitx5 client verified ten consecutive swaps, selection changes, double Shift, focus loss and skipping protected fields. The Qt 5 field test also verifies ten presses on an ambiguous word and double Shift. Plasma 6 application coverage remains limited. On Wayland, KeyFlip uses AT-SPI for text access and KWin over D-Bus for layout switching. The X11 fallback is disabled there. Some fields, especially webviews and custom editors, may be inaccessible. The Fcitx5 test also covers long UTF-8 results, stale selections, undo, excluded programs and buffer expiry.
 
 ## Settings
 
-Right-click the tray icon for settings. Left-click for pause, settings and quit. If the icon is hidden, launch KeyFlip again from the application menu. The application UI is in Russian.
+Right-click the tray icon for settings. Left-click for pause, exclusions, diagnostics, settings and quit. If the icon is hidden, launch KeyFlip again from the application menu. The application UI is in Russian.
+
+![KeyFlip settings](docs/settings.png)
+
+[Text handling](docs/text.png) · [Exclusions](docs/exclusions.png) · [Diagnostics](docs/diagnostics.png)
 
 - Assign alternative shortcuts if your keyboard lacks Pause. Save to apply the changes.
 - The default cycle is `hello world` → `HELLO WORLD` → `Hello world` → `Hello World` → `hello world`. Duplicate states are skipped for a single word. Disable “Менять регистр по кругу” to invert each letter individually.
@@ -142,7 +162,7 @@ Right-click the tray icon for settings. Left-click for pause, settings and quit.
 2. **Konsole and FreeLens.** Open a fresh local zsh tab. To enable the widget once in the current tab, run `source "$HOME/.local/share/keyflip/keyflip.zsh"`. For a system installation use `/usr/share/keyflip/keyflip.zsh`. KeyFlip edits the active ZLE command buffer. The mark and cursor define a ZLE selection. The mouse generally selects terminal output. Use one Konsole window per process. Global shortcuts cannot edit remote SSH or pod shells.
    - **Codex, OpenCode and Claude Code in Konsole.** Place the caret after a word on the row containing the client prompt. Use `Pause` to fix the layout or `Shift+Pause` to change case. No zsh widget is required. Disable Konsole's Copy Input to other tabs to avoid sending edits to them too.
    - KeyFlip checks the foreground process and visible line, sends backspaces and a bracketed paste via Konsole D-Bus, then checks the result via AT-SPI. Wait for the edit to finish before typing. Words can contain up to 256 printable ASCII or Russian characters. Rows without a visible prompt, including wrapped continuations, and mouse selections are unsupported.
-3. **VS Code and Cursor.** Check that `keyflip-local.keyflip` is enabled. Reserve `Alt+Pause`, `Ctrl+Alt+Pause` and `Shift+Alt+Pause` for communication with the extension. These internal bindings remain available in the editor even when the tray app is paused. Use a single caret in a file. Find and chat support depends on focus and field type.
+3. **VS Code and Cursor.** Check that `keyflip-local.keyflip` is enabled. Reserve `Alt+Pause`, `Ctrl+Alt+Pause`, `Shift+Alt+Pause` and `Alt+Insert` for communication with the extension. These internal bindings remain available in the editor even when the tray app is paused. Use a single caret in a file. Find and chat support depends on focus and field type. Update the extension to 0.4.0 and reload the editor window for the new commands.
 4. **Other X11 applications.** Try “Пробовать в других приложениях X11 без AT-SPI” on a sample line first. This option is off by default. It checks copied text against the X11 selection and supports one line of up to 256 printable US/Russian characters. Turn it off if the application interprets keystrokes as commands.
 
 ## Text handling and privacy
