@@ -26,7 +26,7 @@ case "$ID" in
             libXi-devel libxcb-devel fcitx5-devel dbus-daemon python3-dbus python3-gobject-base
         ;;
     arch)
-        pacman -Syu --needed --noconfirm base-devel cmake ninja qt6-base qt6-declarative \
+        pacman -Syu --needed --noconfirm base-devel cmake ninja qt6-base qt6-declarative qt6-svg \
             kconfig kglobalaccel at-spi2-core glib2 libxkbcommon xkeyboard-config \
             libx11 libxres libxtst libxi libxcb fcitx5 dbus python-dbus python-gobject
         ;;
