@@ -41,12 +41,6 @@ To fix a word in the middle of a sentence, select it and press `Ctrl+Pause`. Use
 - **Undo a selection correction.** Press `Ctrl+Pause` again, even if the selection disappeared. KeyFlip checks the result and caret position. It keeps one pair of fragments in memory, up to 4096 characters each in regular fields. Undo is available for up to a minute in AT-SPI, the editor extension and zsh, or 10 seconds in Fcitx5. The zsh widget also clears its state on line changes or completion. Clipboard-only X11 fields need the selection to remain active. Disable this option under “Обработка текста” if desired.
 - **Transliterate a selection.** Assign a free shortcut such as `F8` under “Основные”. Select `Привет` and press the shortcut to get `Privet`. The keyboard layout stays unchanged. The predominant alphabet determines the direction. Reverse transliteration is ambiguous, so repeating the command restores the original where possible.
 
-## How KeyFlip differs from similar tools
-
-- [Punto Switcher](https://yandex.ru/soft/punto/win/) offers automatic layout detection and text substitutions. KeyFlip waits for your shortcut. It does not autocorrect or keep a typing journal.
-- [XNeur](https://packages.debian.org/bookworm/xneur) supports automatic switching and manual hotkeys for the last word and selected text. KeyFlip focuses on manual KDE shortcuts, case cycling, direct edits in the zsh line editor and the document API in VS Code and Cursor.
-- [xkb-switch](https://github.com/sergei-mironov/xkb-switch) controls the active X keyboard layout from the command line. KeyFlip also converts existing text by physical key position.
-
 KeyFlip remembers one pair of word variants for repeated presses. In regular fields the pair is valid for up to one minute when the text and position match. A text change reported through AT-SPI invalidates the pair even if the new word matches the previous result. Clipboard-only X11 fields have limited identity information. Navigation keys and clicks invalidate the cached pair, but programmatic changes within a window can go undetected.
 
 ## Installation
